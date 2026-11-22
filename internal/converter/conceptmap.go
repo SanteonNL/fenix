@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -52,6 +53,8 @@ type ConceptMapService struct {
 	vsURLs     map[string]string            // valueset url or "ValueSet/<id>" -> its canonical url (no version)
 	vsConcepts map[string][]ValueSetConcept // valueset url or "ValueSet/<id>" -> its listed concepts, for the editor's pick-lists
 	vsComplete map[string]bool              // valueset url or "ValueSet/<id>" -> its listed members are all of it (no filter, import or whole code system)
+	vsIncludes map[string][]string          // valueset -> the valuesets it includes by reference (compose.include.valueSet); their members are its members
+	vsOwnDone  map[string]bool              // valueset -> its own listed part is complete, before the included valuesets are considered
 	extraMaps  []string                     // ConceptMap files from outside the editor folder (packages), reloaded by LoadDir
 	logger     zerolog.Logger
 }
@@ -172,6 +175,7 @@ func (s *ConceptMapService) loadValueSets(files []string, replace bool) int {
 	urls := map[string]string{}
 	concepts := map[string][]ValueSetConcept{}
 	complete := map[string]bool{}
+	includes := map[string][]string{}
 	read := 0
 	for _, file := range files {
 		data, err := os.ReadFile(file)
@@ -179,8 +183,8 @@ func (s *ConceptMapService) loadValueSets(files []string, replace bool) int {
 			s.logger.Warn().Err(err).Str("file", filepath.Base(file)).Msg("Skipping valueset")
 			continue
 		}
-		url, id, list, all := valueSetMembers(data)
-		if url == "" || len(list) == 0 {
+		url, id, list, all, refs := valueSetMembers(data)
+		if url == "" || (len(list) == 0 && len(refs) == 0) {
 			continue
 		}
 		read++
@@ -190,6 +194,9 @@ func (s *ConceptMapService) loadValueSets(files []string, replace bool) int {
 			}
 			urls[name] = stripVersion(url)
 			complete[name] = all
+			if len(refs) > 0 {
+				includes[name] = refs
+			}
 			if sets[name] == nil {
 				sets[name] = map[string]bool{}
 			}
@@ -203,7 +210,24 @@ func (s *ConceptMapService) loadValueSets(files []string, replace bool) int {
 	defer s.mu.Unlock()
 	if replace || s.valueSets == nil {
 		s.valueSets, s.vsURLs, s.vsConcepts, s.vsComplete = sets, urls, concepts, complete
+		s.vsIncludes, s.vsOwnDone = map[string][]string{}, map[string]bool{}
+		for name, refs := range includes {
+			s.vsIncludes[name], s.vsOwnDone[name] = refs, complete[name]
+		}
+		s.resolveIncludes()
 		return read
+	}
+	if s.vsIncludes == nil {
+		s.vsIncludes, s.vsOwnDone = map[string][]string{}, map[string]bool{}
+	}
+	defer s.resolveIncludes()
+	for name, refs := range includes {
+		if _, had := s.vsIncludes[name]; had {
+			s.vsOwnDone[name] = s.vsOwnDone[name] && complete[name]
+		} else {
+			s.vsOwnDone[name] = complete[name]
+		}
+		s.vsIncludes[name] = refs
 	}
 	for name, members := range sets {
 		if s.valueSets[name] == nil {
@@ -255,7 +279,53 @@ type ValueSetConcept struct {
 // complete says the listed members are all of it: an expansion, or a compose
 // whose every include lists its concepts (no filter, no imported valueset, no
 // whole code system). Only then can a code outside the list be called wrong.
-func valueSetMembers(data []byte) (url, id string, concepts []ValueSetConcept, complete bool) {
+// resolveIncludes gives every valueset that includes other valuesets by
+// reference (compose.include.valueSet, e.g. a profile's binding valueset that
+// is just the IG's code list) the members of those valuesets. It is complete
+// only when its own listed part and every valueset it includes are; an
+// included valueset that is not loaded leaves it incomplete. Includes of
+// includes are followed. Call with s.mu held.
+func (s *ConceptMapService) resolveIncludes() {
+	for name := range s.vsIncludes {
+		s.vsComplete[name] = s.vsOwnDone[name]
+	}
+	for pass := 0; pass < 8; pass++ { // a few levels of nesting; a cycle stops here too
+		changed := false
+		for name, refs := range s.vsIncludes {
+			for _, ref := range refs {
+				r := stripVersion(ref)
+				src, ok := s.valueSets[r]
+				if !ok || !s.vsComplete[r] {
+					if s.vsComplete[name] {
+						s.vsComplete[name], changed = false, true
+					}
+				}
+				if s.valueSets[name] == nil {
+					s.valueSets[name] = map[string]bool{}
+				}
+				for code := range src {
+					if !s.valueSets[name][code] {
+						s.valueSets[name][code], changed = true, true
+					}
+				}
+				for _, c := range s.vsConcepts[r] {
+					if !slices.ContainsFunc(s.vsConcepts[name], func(x ValueSetConcept) bool { return x.System == c.System && x.Code == c.Code }) {
+						s.vsConcepts[name] = append(s.vsConcepts[name], c)
+					}
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
+}
+
+// valueSetMembers reads a ValueSet: its listed concepts, whether they are all
+// of it, and the valuesets it includes by reference (refs), whose members it
+// also holds (see resolveIncludes). An include of only valuesets does not make
+// it incomplete by itself.
+func valueSetMembers(data []byte) (url, id string, concepts []ValueSetConcept, complete bool, refs []string) {
 	var vs struct {
 		ID       string `json:"id"`
 		URL      string `json:"url"`
@@ -282,7 +352,7 @@ func valueSetMembers(data []byte) (url, id string, concepts []ValueSetConcept, c
 		} `json:"expansion"`
 	}
 	if json.Unmarshal(data, &vs) != nil {
-		return "", "", nil, false
+		return "", "", nil, false, nil
 	}
 	if vs.URL == "" && vs.ValueSet != nil {
 		// the wrapper holds the resource one level down: read it again from there
@@ -295,7 +365,9 @@ func valueSetMembers(data []byte) (url, id string, concepts []ValueSetConcept, c
 	}
 	complete = len(vs.Compose.Include) > 0
 	for _, inc := range vs.Compose.Include {
-		if len(inc.Concept) == 0 || len(inc.Filter) > 0 || len(inc.ValueSet) > 0 {
+		refs = append(refs, inc.ValueSet...)
+		onlyRefs := len(inc.ValueSet) > 0 && inc.System == "" && len(inc.Concept) == 0 && len(inc.Filter) == 0
+		if !onlyRefs && (len(inc.Concept) == 0 || len(inc.Filter) > 0 || len(inc.ValueSet) > 0) {
 			complete = false
 		}
 		for _, c := range inc.Concept {
@@ -308,7 +380,7 @@ func valueSetMembers(data []byte) (url, id string, concepts []ValueSetConcept, c
 	for _, c := range vs.Expansion.Contains {
 		concepts = append(concepts, ValueSetConcept{System: c.System, Code: c.Code, Display: c.Display})
 	}
-	return vs.URL, vs.ID, concepts, complete
+	return vs.URL, vs.ID, concepts, complete, refs
 }
 
 // ValueSetConcepts returns the listed concepts of a valueset given by canonical URL or

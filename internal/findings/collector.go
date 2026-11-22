@@ -35,7 +35,8 @@ type Record struct {
 	RunID    string    `json:"run_id"`
 	Time     time.Time `json:"time"`
 	Source   string    `json:"source,omitempty"`
-	Query    string    `json:"query,omitempty"` // what produced the resources: the SQL file, or the group of an $export; runs with the same source and query are comparable
+	Query    string    `json:"query,omitempty"`   // what produced the resources: the SQL file, or the group of an $export; runs with the same source and query are comparable
+	Dataset  string    `json:"dataset,omitempty"` // the name the findings dashboard shows the run under: the name of the exported Group
 	Resource string    `json:"resource_type,omitempty"`
 	Profile  string    `json:"profile,omitempty"` // StructureDefinition the rule came from
 
@@ -125,6 +126,34 @@ func NewCollector() *Collector {
 // affected" and the value counts add up to it.
 func (c *Collector) Add(sev Severity, code, resourceType, profile, path, message, example, value string) {
 	c.AddSample(sev, code, resourceType, profile, path, message, example, value, nil)
+}
+
+// AddValues records a finding that lists values rather than counting
+// resources: codes a dataset asks for that no resource carries. Every value is
+// kept (no cap) and counts once; Count is the number of values.
+func (c *Collector) AddValues(sev Severity, code, resourceType, path, message string, values []string) {
+	if len(values) == 0 {
+		return
+	}
+	k := key{code, resourceType, "", path, message}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.by[k]
+	if !ok {
+		r = &Record{Kind: "finding", Severity: sev, Code: code, Resource: resourceType, Path: path, Message: message}
+		c.by[k] = r
+	}
+	t := c.vals[k]
+	if t == nil {
+		t = &valueTally{by: map[string]int{}}
+		c.vals[k] = t
+	}
+	for _, v := range values {
+		if _, known := t.by[v]; !known && v != "" {
+			t.by[v] = 1
+			r.Count++
+		}
+	}
 }
 
 // NeedsSample reports whether a finding would still keep the resource of one

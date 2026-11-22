@@ -55,6 +55,7 @@ type Package struct {
 	Dependency    bool     // loaded because another package depends on it
 	Use           []string // the Ref's Use; empty for dependencies
 	Dependencies  map[string]string
+	Cached        bool // Dir is a folder of the loader's cache, which never changes: its index is kept (see Index)
 }
 
 // Loader loads packages into a cache folder.
@@ -174,7 +175,15 @@ func (l *Loader) fromFile(path string) (Package, error) {
 			return Package{}, fmt.Errorf("extract %s: %w", path, err)
 		}
 	}
-	return readPackage(filepath.Join(dest, "package"))
+	return cachedPackage(filepath.Join(dest, "package"))
+}
+
+// cachedPackage reads a package from the loader's cache: a folder per name#version
+// or per content hash, so its contents never change and its index can be kept.
+func cachedPackage(dir string) (Package, error) {
+	p, err := readPackage(dir)
+	p.Cached = err == nil
+	return p, err
 }
 
 // fromRegistry downloads name#version from the registry unless it is cached.
@@ -184,7 +193,7 @@ func (l *Loader) fromRegistry(ctx context.Context, ref Ref) (Package, error) {
 	}
 	dest := filepath.Join(l.CacheDir, ref.Name+"#"+ref.Version)
 	if _, err := os.Stat(filepath.Join(dest, "package", "package.json")); err == nil {
-		return readPackage(filepath.Join(dest, "package"))
+		return cachedPackage(filepath.Join(dest, "package"))
 	}
 	registry := strings.TrimRight(ref.Registry, "/")
 	if registry == "" {
@@ -215,7 +224,7 @@ func (l *Loader) fromRegistry(ctx context.Context, ref Ref) (Package, error) {
 	if err := extractInto(resp.Body, dest); err != nil {
 		return Package{}, fmt.Errorf("extract %s: %w", url, err)
 	}
-	return readPackage(filepath.Join(dest, "package"))
+	return cachedPackage(filepath.Join(dest, "package"))
 }
 
 // extractInto extracts a package .tgz into dest, through a temporary folder so
@@ -310,34 +319,125 @@ func fileHash(path string) (string, error) {
 
 // Resources lists the resource files of a package by resource type. Only the
 // top folder is read (examples and other sub folders are left out), and
-// package.json / .index.json are skipped.
+// package.json / .index.json are skipped. It comes from the package's index
+// (see Index), so a cached package is not read file by file.
 func (p Package) Resources() (map[string][]string, error) {
-	entries, err := os.ReadDir(p.Dir)
+	idx, err := p.Index()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]string{}
+	for _, e := range idx {
+		if e.Wrapped {
+			continue // {"valueSet": {...}}: no resourceType of its own
+		}
+		out[e.ResourceType] = append(out[e.ResourceType], filepath.Join(p.Dir, e.File))
+	}
+	for t := range out {
+		sort.Strings(out[t])
+	}
+	return out, nil
+}
+
+// IndexEntry is one resource file of a package: what a conformance store
+// indexes it by, without its contents.
+type IndexEntry struct {
+	File         string `json:"file"` // file name inside the package folder
+	ResourceType string `json:"resourceType"`
+	ID           string `json:"id,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Version      string `json:"version,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Status       string `json:"status,omitempty"`
+	Wrapped      bool   `json:"wrapped,omitempty"` // the resource is wrapped as {"valueSet": {...}}; the fields above are of the inner one
+}
+
+// indexFile holds a cached package's index, next to its package/ folder.
+// indexVersion changes whenever IndexEntry does, so an older index is rebuilt.
+const (
+	indexFile    = ".fenix-index.json"
+	indexVersion = 1
+)
+
+type indexDoc struct {
+	Version int          `json:"version"`
+	Entries []IndexEntry `json:"entries"`
+}
+
+// Index lists the resource files of the package (the top folder, as
+// Resources). Building it reads every file; for a cached package it is built
+// once and kept next to the package, so a later start reads one file instead
+// of thousands (hl7.terminology.r4 has over 4000). A cache folder never
+// changes: name#version, or the content hash of a local .tgz.
+func (p Package) Index() ([]IndexEntry, error) {
+	keep := filepath.Join(filepath.Dir(p.Dir), indexFile)
+	if p.Cached {
+		if data, err := os.ReadFile(keep); err == nil {
+			var doc indexDoc
+			if json.Unmarshal(data, &doc) == nil && doc.Version == indexVersion {
+				return doc.Entries, nil
+			}
+		}
+	}
+	idx, err := buildIndex(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if p.Cached {
+		if data, err := json.Marshal(indexDoc{Version: indexVersion, Entries: idx}); err == nil {
+			// through a temp file, so a reader never sees half an index; failing to keep it only costs speed
+			tmp := keep + ".tmp"
+			if os.WriteFile(tmp, data, 0o644) == nil {
+				_ = os.Rename(tmp, keep)
+			}
+		}
+	}
+	return idx, nil
+}
+
+func buildIndex(dir string) ([]IndexEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	type head struct {
+		ResourceType string          `json:"resourceType"`
+		ID           string          `json:"id"`
+		URL          string          `json:"url"`
+		Version      string          `json:"version"`
+		Name         string          `json:"name"`
+		Status       string          `json:"status"`
+		ValueSet     json.RawMessage `json:"valueSet"`
+	}
+	var out []IndexEntry
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".json") || name == "package.json" || strings.HasPrefix(name, ".") {
 			continue
 		}
-		path := filepath.Join(p.Dir, name)
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
-		var head struct {
-			ResourceType string `json:"resourceType"`
-		}
-		if json.Unmarshal(data, &head) != nil || head.ResourceType == "" {
+		var h head
+		if json.Unmarshal(data, &h) != nil {
 			continue
 		}
-		out[head.ResourceType] = append(out[head.ResourceType], path)
+		wrapped := false
+		if h.ResourceType == "" && len(h.ValueSet) > 0 {
+			var inner head
+			if json.Unmarshal(h.ValueSet, &inner) != nil {
+				continue
+			}
+			h, wrapped = inner, true
+		}
+		if h.ResourceType == "" {
+			continue
+		}
+		out = append(out, IndexEntry{File: name, ResourceType: h.ResourceType, ID: h.ID, URL: h.URL, Version: h.Version,
+			Name: h.Name, Status: h.Status, Wrapped: wrapped})
 	}
-	for t := range out {
-		sort.Strings(out[t])
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
 	return out, nil
 }
 

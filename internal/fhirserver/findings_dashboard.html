@@ -51,21 +51,6 @@ body.dragging main { outline: 2px dashed var(--brand); outline-offset: -6px; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.chg { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
 
-/* tree */
-ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 16px; }
-ul.tree { padding-left: 0; }
-.row { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 4px; border-left: 4px solid var(--ok); border-radius: 6px; cursor: pointer; }
-.row:hover { background: var(--brand-bg); }
-.row.sel { background: var(--brand-bg); box-shadow: inset 0 0 0 1px var(--brand); }
-.row.error { border-left-color: var(--accent); }
-.row.warn { border-left-color: var(--warn); }
-.row.info { border-left-color: var(--brand); }
-.row .caret { width: 14px; text-align: center; color: var(--muted); user-select: none; }
-.row .name { font-weight: 500; }
-.row.model .name { font-weight: 700; }
-.row .grow { flex: 1; }
-.row .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-
 /* detail */
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; }
@@ -93,7 +78,10 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .chg-list .item { padding: 5px 8px; border-radius: 8px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
 .chg-list .item:hover { background: var(--brand-bg); }
 tr.new td, tr.gone td { background: var(--warn-bg); }
-.runs { max-height: 330px; overflow-y: auto; margin-top: 4px; }
+.runs { margin-top: 4px; }
+.left { gap: 10px; }
+.left .panel { padding: 10px 12px; }
+.left .panel h2 { margin-bottom: 6px; cursor: default; }
 .rundate { position: sticky; top: 0; background: var(--panel); padding: 5px 2px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; user-select: none; border-bottom: 1px solid var(--line); }
 .rundate .caret { display: inline-block; width: 14px; }
 .runrow { display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin: 3px 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
@@ -118,36 +106,25 @@ button:disabled { opacity: .4; cursor: default; }.ex { cursor: help; margin-righ
 .mapcell input { margin: 0; }
 .bulkbar { display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
 tr.dim td { opacity: .55; }
-.tabs { display: inline-flex; gap: 4px; margin-left: 16px; }
-.ovmain { display: block; padding: 16px 24px; }
-.ovpanel { padding: 14px; }
-.ovbar { display: flex; gap: 8px 20px; flex-wrap: wrap; align-items: center; margin: 4px 0 12px; }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
-.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -3px; margin-right: 5px; }
+.legend { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
 .legend i.ovmiss { background: repeating-linear-gradient(45deg, #fff 0 3px, #fdeaf1 3px 6px); border: 1px dashed var(--accent); }
-.ovsum { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.ovscroll { overflow-x: auto; }
-table.ov { border-collapse: separate; border-spacing: 2px; width: auto; }
-table.ov th, table.ov td { border: none; padding: 0; background: none; }
-table.ov th { font-size: 12px; color: var(--muted); font-weight: 600; text-align: left; padding: 2px 6px; }
-table.ov td.nm, table.ov th.nm { position: sticky; left: 0; background: var(--panel); min-width: 230px; padding: 2px 8px 2px 2px; white-space: nowrap; z-index: 1; }
-table.ov td.last, table.ov th.last { min-width: 110px; padding: 0 10px; white-space: nowrap; }
-tr.dsrow td.nm { font-weight: 700; }
-tr.modelrow td.nm { padding-left: 30px; font-weight: 400; }
-.twist { border: none; background: none; padding: 0 6px 0 0; cursor: pointer; font-size: 14px; color: var(--muted); border-radius: 0; }
-.twist:hover { color: var(--brand-dark); }
-a.dsname { color: var(--text); text-decoration: none; }
-a.dsname:hover { color: var(--brand-dark); text-decoration: underline; }
-.late { color: var(--accent-dark); font-weight: 600; font-size: 12px; }
-.ovc { width: 42px; height: 24px; border-radius: 4px; font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.ovc.ok { background: #8fd19e; color: #1d3a27; }
-.ovc.warn { background: #f8c15c; color: #4a3300; }
-.ovc.error { background: #e45a72; color: #fff; }
-.ovc.missing { background: repeating-linear-gradient(45deg, #fff 0 4px, #fdeaf1 4px 8px); border: 1px dashed var(--accent); color: var(--accent-dark); }
-.ovc.drop::after { content: "▼"; font-size: 8px; margin-left: 3px; }
+/* coloured buttons: datasets, the runs of a day and models all look alike */
+.ovc { height: 24px; border-radius: 4px; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0 9px; border: none; gap: 4px; }
+button.ovc, button.ovc:hover { border: none; border-radius: 4px; padding: 3px 9px; max-width: 100%; height: auto; min-height: 24px; text-align: left; line-height: 1.25; }
+button.ovc .nm { overflow-wrap: anywhere; min-width: 0; }
+.ovc.ok, .ovc.ok:hover { background: #8fd19e; color: #1d3a27; }
+.ovc.warn, .ovc.warn:hover { background: #f8c15c; color: #4a3300; }
+.ovc.error, .ovc.error:hover { background: #e45a72; color: #fff; }
+.ovc.missing, .ovc.missing:hover { background: repeating-linear-gradient(45deg, #fff 0 4px, #fdeaf1 4px 8px); border: 1px dashed var(--accent); color: var(--accent-dark); }
+.ovc.drop::after { content: "▼"; font-size: 8px; }
 .ovc:hover { outline: 2px solid var(--brand); }
-.ovgrid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 820px) { .ovgrid { grid-template-columns: 1fr; } }
+.ovc.pick { outline: 2px solid var(--brand-dark); outline-offset: 2px; font-weight: 700; }
+.ovc.dim { opacity: .45; }
+.ovc.dim:hover { opacity: 1; }
+.ovc .cnt { opacity: .8; font-weight: 400; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.panel h2 .clear { float: right; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .cal { border: 1px solid var(--line, #e5e5e5); border-radius: 8px; padding: 8px; }
 .calhead { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
 .calhead button { border: none; background: none; cursor: pointer; font-size: 16px; padding: 0 6px; color: var(--muted); }
@@ -164,27 +141,21 @@ a.dsname:hover { color: var(--brand-dark); text-decoration: underline; }
 .calc.sel { outline: 2px solid var(--brand-dark); outline-offset: 1px; }
 .calc.has:hover { outline: 2px solid var(--brand); }
 .calnote { font-size: 11px; color: var(--muted); margin-top: 8px; }
-.dayhead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.dayhead h3 { margin: 0; font-size: 15px; }
-table.ovday { border-collapse: collapse; width: 100%; }
-table.ovday th { font-size: 12px; color: var(--muted); text-align: left; padding: 4px 8px; }
-table.ovday td { padding: 6px 8px; border-top: 1px solid var(--line, #eee); vertical-align: middle; }
-table.ovday tr.dayrun { cursor: pointer; }
-table.ovday tr.dayrun:hover td { background: rgba(0,0,0,.03); }
-.ovc.mini { width: 20px; height: 22px; font-size: 10px; font-weight: 700; }
-.ovc.mini.drop::after { margin-left: 1px; font-size: 7px; }
-.ovc.mini.drop { width: 26px; }
-.ovc.more { background: #eef2f5; color: var(--muted); width: 26px; }
-.minis { display: flex; gap: 2px; padding: 0 3px; }
-table.ov th.dayh { text-align: center; cursor: pointer; padding: 2px 4px; line-height: 1.2; border-radius: 4px; }
-table.ov th.dayh:hover { color: var(--brand-dark); }
-table.ov th.selday, table.ov td.selday { background: var(--brand-bg, #e8f4fb); }
-table.ov th.selday { color: var(--brand-dark); }
-.ovnav { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
-#ovday { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
-#ovday:empty { display: none; }
-.chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.chips .ovc { width: auto; padding: 0 8px; font-size: 11px; }
+.dayhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dayhead h3 { margin: 0; font-size: 14px; flex: 1; text-align: center; }
+.ovc.mini { min-width: 22px; padding: 0 5px; height: 22px; font-weight: 700; }
+.runrow .what { flex: 1; min-width: 0; line-height: 1.25; }
+.runrow .dsn { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.left .cal { padding: 6px; }
+.left .calc { height: 22px; }
+.left .calhead { margin-bottom: 4px; }
+.calhead a { font-size: 11px; font-weight: 400; }
+.runhead + .query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpath { font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; word-break: break-all; }
+.fcard > .head.toggle { cursor: pointer; user-select: none; }
+.fcard > .head .caret { display: inline-block; width: 12px; color: var(--muted); }
+.runhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.runhead .title { font-size: 16px; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -193,7 +164,6 @@ table.ov th.selday { color: var(--brand-dark); }
     <h1>FENIX Findings</h1>
     <div class="sub">Data-quality findings of the FHIR resources FENIX produced, per run<span id="dirinfo"></span></div>
   </div>
-  <span class="tabs"><button id="tabOverview" class="small on">Overview</button><button id="tabDetails" class="small">Details</button></span>
   <span class="spacer"></span>
   <button id="refresh" title="Reload the findings from the output folder">Refresh</button>
   <label class="small muted" title="Source codes you decided not to map are hidden from the warnings"><input id="showIgnored" type="checkbox"> Show ignored (<span id="ignoredCount">0</span>)</label>
@@ -203,41 +173,22 @@ table.ov th.selday { color: var(--brand-dark); }
   <label class="btn" for="files">Choose files</label>
   <input id="files" type="file" accept=".jsonl,.json" multiple>
   </span>
-  <label class="muted small" title="Used by the overview shown when no field is selected">Flag a change of at least
+  <label class="muted small" title="Flags a dataset (⚑) whose latest run is this old">Flag a dataset with no run for <input id="staleDays" type="number" min="1" value="7"> days</label>
+  <label class="muted small" title="Used by the differences shown when no model is selected">Flag a change of at least
     <input id="thrPct" type="number" min="1" value="20"> % and <input id="thrAbs" type="number" min="1" value="2"> resources</label>
 </header>
 
-<main id="overviewView" class="ovmain">
-  <section class="panel ovpanel">
-    <h2>Datasets</h2>
-    <div class="ovbar">
-      <select id="ovDataset" title="Show one dataset"><option value="">All datasets</option></select>
-      <input id="ovFilter" type="search" placeholder="Filter datasets" style="min-width:180px">
-      <label class="muted small">Flag a dataset with no run for <input id="staleDays" type="number" min="1" value="7" style="width:56px"> days</label>
-      <span class="legend">
-        <span><i style="background:#8fd19e"></i>OK</span>
-        <span><i style="background:#f8c15c"></i>Warnings (for example a code that is not mapped)</span>
-        <span><i style="background:#e45a72"></i>Errors, or resources dropped</span>
-        <span><i class="ovmiss"></i>Model missing in this run</span>
-        <span>▼ fewer resources than the run before</span>
-      </span>
-    </div>
-    <div class="ovgrid">
-      <div id="ovcal"></div>
-      <div id="overview"></div>
-    </div>
-    <div id="ovday"></div>
-  </section>
-</main>
-
-<main id="detailsView" style="display:none">
+<main>
   <div class="left">
+    <section class="panel" id="datasets"></section>
     <section class="panel" id="calendar"></section>
-    <section class="panel" id="tree"></section>
+    <section class="panel" id="dayruns"></section>
+    <section class="panel" id="models"></section>
+    <section class="panel" id="requirements" style="display:none"></section>
   </div>
   <section class="panel" id="detail"></section>
-  <div id="pop" onmouseenter="clearTimeout(popTimer)" onmouseleave="scheduleHide()"></div>
 </main>
+<div id="pop" onmouseenter="clearTimeout(popTimer)" onmouseleave="scheduleHide()"></div>
 
 <script>
 "use strict";
@@ -250,14 +201,14 @@ const state = {
   cmp: null,            // the export picked to compare with
   cmpMode: "auto",      // auto = previous run of the same request | picked | none
   filter: "",           // the export shown: source|query
-  view: "overview",     // overview (datasets) | details (one run)
-  ovOpen: new Set(),    // datasets opened in the overview
   staleDays: 7,
   ovDay: null,          // day picked in the calendar (dayKeyOf)
   ovMonth: null,        // month shown in the calendar: { y, m }
-  ovDataset: "",        // dataset picked in the overview's dropdown ("" = all)
-  folded: new Set(),    // dates folded in the run list
-  selNode: null, collapsed: new Set(),
+  dsPick: new Set(),    // datasets clicked: only their runs are in the calendar (none = every dataset)
+  selNode: null,        // the model shown (null = the run's differences with the compared run)
+  openFields: new Set(), // fields whose contents card is open
+  reqPick: null,        // the data requirement picked: dataset findings (FX-DATA-040/041/042) show only what it needs (null = every requirement)
+  srcPick: new Map(),   // field -> the unmapped source code picked to map onto a missing code ("" = type one in)
   ignored: new Set(),   // "path<NUL>code" of source codes marked "do not map" (stored on the server, applies to every run)
   showIgnored: false,
   picked: new Set(),    // codes ticked in a value table
@@ -305,8 +256,9 @@ function ingest(records, keep) {
     // observation.sql, ...), an $export covers several resource types
     const key = r.run_id;
     let e = byKey.get(key);
-    if (!e) byKey.set(key, e = { key, run_id: r.run_id, source: r.source || "", queries: new Set(), time: r.time, findings: [], allFindings: [], seen: {}, profile: new Map() });
+    if (!e) byKey.set(key, e = { key, run_id: r.run_id, source: r.source || "", dataset: "", queries: new Set(), time: r.time, findings: [], allFindings: [], seen: {}, profile: new Map() });
     if (r.query) e.queries.add(r.query);
+    if (r.dataset) e.dataset = r.dataset; // the name of the exported Group
     if (r.time && (!e.time || r.time < e.time)) e.time = r.time;
     if (r.kind === "summary") {
       const s = e.seen[r.resource_type] || (e.seen[r.resource_type] = { seen: 0, skipped: 0, examples: [], samples: [] });
@@ -326,6 +278,11 @@ function ingest(records, keep) {
   state.exports = [...byKey.values()];
   // runs of the same source and the same set of queries are the same export and can be compared
   for (const e of state.exports) e.query = [...e.queries].sort().join(", ");
+  // runs of a Group written before its name was recorded take the name from a later run of it
+  const groupIdOf = e => (e.query.startsWith("Group/") ? e.query.slice(6).split(" ")[0] : "");
+  const groupNames = new Map();
+  for (const e of state.exports) if (e.dataset && groupIdOf(e)) groupNames.set(groupIdOf(e), e.dataset);
+  for (const e of state.exports) if (!e.dataset && groupNames.has(groupIdOf(e))) e.dataset = groupNames.get(groupIdOf(e));
   applyIgnore();
   state.groups = new Map();
   for (const e of state.exports) {
@@ -345,15 +302,19 @@ function ingest(records, keep) {
     if (navSel) {
       state.sel = navSel; state.cmp = nav.cmp ? same(nav.cmp) : null; state.cmpMode = nav.cmpMode || "auto";
       if (state.cmpMode === "picked" && !state.cmp) state.cmpMode = "auto";
-      state.filter = groupOf(navSel); state.selNode = nav.node; state.view = "details";
+      state.filter = groupOf(navSel); state.selNode = nav.node ? nav.node.split(".")[0] : null;
+      state.openFields = new Set(nav.open || []);
+      state.dsPick = new Set(nav.ds || []);
       if (nav.showIgnored !== state.showIgnored) { state.showIgnored = !!nav.showIgnored; applyIgnore(); }
       document.getElementById("showIgnored").checked = state.showIgnored;
     } else {
       state.sel = newest || null; state.cmp = null; state.cmpMode = "auto"; state.filter = newest ? groupOf(newest) : "";
       const linked = new URLSearchParams(location.hash.slice(1)).get("node"); // /findings#node=Patient.gender
-      state.selNode = newest ? (linked && buildTree(newest).index.has(linked) ? linked : defaultNode(newest)) : null;
-      if (linked && newest && buildTree(newest).index.has(linked)) state.view = "details";
+      const linkedModel = linked && linked.split(".")[0];
+      state.selNode = newest ? (linkedModel && buildTree(newest).index.has(linkedModel) ? linkedModel : defaultNode(newest)) : null;
+      if (linked && linked !== linkedModel) state.openFields.add(linked);
     }
+    state.ovDay = state.sel ? dayKeyOf(state.sel.time) : null; state.ovMonth = null;
   }
   render();
 }
@@ -429,7 +390,7 @@ async function saveIgnored(action, items) {
 
 /* what the page was showing, kept while the concept map editor is open in the same tab */
 function saveNav() {
-  try { sessionStorage.setItem("fxNav", JSON.stringify({ sel: state.sel && state.sel.key, cmp: state.cmp && state.cmp.key, cmpMode: state.cmpMode, node: state.selNode, showIgnored: state.showIgnored })); } catch { /* private mode */ }
+  try { sessionStorage.setItem("fxNav", JSON.stringify({ sel: state.sel && state.sel.key, cmp: state.cmp && state.cmp.key, cmpMode: state.cmpMode, node: state.selNode, open: [...state.openFields], ds: [...state.dsPick], showIgnored: state.showIgnored })); } catch { /* private mode */ }
 }
 function takeNav() {
   try { const v = JSON.parse(sessionStorage.getItem("fxNav") || "null"); sessionStorage.removeItem("fxNav"); return v; } catch { return null; }
@@ -666,17 +627,6 @@ function valueMap(f) {
   if (f.other_values) m.set("(other values, not listed)", f.other_values);
   return m;
 }
-/* a missing element: required by the profile (010) or by a data requirement of the exported dataset (040) */
-const isMissingRule = code => code === "FX-DATA-010" || code === "FX-DATA-040";
-/* empty/missing hits for a set of findings: missing-element findings plus "(empty)" values */
-function nullCount(findings) {
-  let n = 0;
-  for (const f of findings) {
-    if (!f.values || !f.values.length) { if (isMissingRule(f.code)) n += f.count; continue; }
-    for (const v of f.values) if (isNullish(v.value)) n += v.count;
-  }
-  return n;
-}
 
 /* ---------- landing overview: differences between two exports ---------- */
 function significant(now, prev) {
@@ -708,22 +658,18 @@ const deltaEl = (now, prev) => {
 };
 
 /* ---------- render ---------- */
-function render() { renderCalendar(); renderTree(); renderDetail(); renderOverview(); applyView(); }
+/* One page. Left: the datasets (click to show only their runs), the calendar, the runs of the picked day and the
+   models of the picked run. Right: the findings of the picked model, one card per finding, each naming its field. */
+function render() { renderLeft(); renderDetail(); }
 
-function applyView() {
-  document.getElementById("overviewView").style.display = state.view === "overview" ? "" : "none";
-  document.getElementById("detailsView").style.display = state.view === "details" ? "" : "none";
-  document.getElementById("tabOverview").classList.toggle("on", state.view === "overview");
-  document.getElementById("tabDetails").classList.toggle("on", state.view === "details");
-}
-
-/* ---------- overview: the datasets (Groups of an $export) and whether something is wrong ---------- */
+/* ---------- datasets: the Groups of an $export, and whether something is wrong ---------- */
 const SEARCHES_DATASET = "API server (searches)";
 
-/* the dataset a run belongs to: the Group of an $export, the source of a conversion, or the API server's searches */
+/* the dataset a run belongs to: the name of the exported Group, the source of a conversion, or the API server's searches */
 function datasetOf(e) {
+  if (e.dataset) return e.dataset;
   const q = e.query || "";
-  if (q.startsWith("Group/")) return q.slice(6).split(" ")[0];
+  if (q.startsWith("Group/")) return q.slice(6).split(" ")[0]; // written before the Group's name was recorded
   if (q === SEARCHES_DATASET) return SEARCHES_DATASET;
   return e.source ? e.source + " (conversion)" : (q || "conversion");
 }
@@ -736,12 +682,17 @@ function datasetRuns() {
 }
 
 const modelsOf = e => new Set([...Object.keys(e.seen), ...e.findings.map(f => f.resource_type)]);
+const datasetModels = runs => [...new Set(runs.flatMap(e => [...modelsOf(e)]))].sort();
 
 /* how one model fared in one run: ok, warn (warnings only) or error (errors, or resources that were dropped); null when the run has none of it */
+/* how many rules of a severity fired: the missing codes of one field count once, though they are written per requirement */
+const ruleKey = f => (f.code === "FX-DATA-042" ? f.code + "|" + f.path : fkey(f));
+const countRules = (fs, test) => new Set(fs.filter(test).map(ruleKey)).size;
+
 function modelStatus(e, model) {
   const s = e.seen[model], fs = e.findings.filter(f => f.resource_type === model);
   if (!s && !fs.length) return null;
-  const errors = fs.filter(f => (SEV[f.severity] ?? 0) >= 2).length, warns = fs.filter(f => SEV[f.severity] === 1).length, skipped = s ? s.skipped : 0;
+  const errors = countRules(fs, f => (SEV[f.severity] ?? 0) >= 2), warns = countRules(fs, f => SEV[f.severity] === 1), skipped = s ? s.skipped : 0;
   return { level: errors || skipped ? "error" : warns ? "warn" : "ok", errors, warns, skipped, seen: s ? s.seen : 0 };
 }
 
@@ -769,140 +720,94 @@ function datasetRunStatus(runs, models, i) {
   return st;
 }
 
-const dayMonth = t => { const d = new Date(t); return d.getDate() + "/" + (d.getMonth() + 1); };
 const daysAgo = t => Math.max(0, Math.floor((Date.now() - Date.parse(t)) / 86400000));
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 
-/* open a run (and a model of it) in the details view */
-function openRun(e, model) {
-  state.sel = e; state.filter = groupOf(e); state.cmpMode = "auto"; state.cmp = null;
-  state.selNode = model && buildTree(e).index.has(model) ? model : defaultNode(e);
-  state.view = "details";
-  render();
+/* why a run has its colour, in a few words */
+function whyText(st) {
+  const why = [];
+  if (st.errors) why.push(plural(st.errors, "error rule"));
+  if (st.skipped) why.push(fmt(st.skipped) + " dropped");
+  if (st.missing && st.missing.length) why.push("missing: " + st.missing.join(", "));
+  if (st.warns) why.push(plural(st.warns, "warning rule"));
+  if (st.drop) why.push("▼ fewer resources than the run before (" + fmt(st.before) + ")");
+  return why.join(" · ");
 }
 
-/* One page: the calendar (left), the datasets on a shared timeline of days (right) and the runs of the picked day (below).
-   A column is one day; a dataset that ran more than once that day gets one small numbered box per run (1 = first run of that day). */
-const OV_MAX_DAYS = 14, OV_MAX_PER_DAY = 6;
+/* show a run on the right; keeps the model when the run has it */
+function selectRun(e, model) {
+  state.sel = e; state.filter = groupOf(e);
+  if (state.cmpMode === "picked" && state.cmp === e) state.cmpMode = "auto";
+  const want = model || state.selNode;
+  state.selNode = want && buildTree(e).index.has(want) ? want : defaultNode(e);
+}
 
-function renderOverview() {
-  const box = document.getElementById("overview"), calBox = document.getElementById("ovcal"), dayBox = document.getElementById("ovday");
-  box.replaceChildren(); calBox.replaceChildren(); dayBox.replaceChildren();
-  if (!state.exports.length) { box.append(emptyState()); return; }
-  const filter = document.getElementById("ovFilter").value.trim().toLowerCase();
-  const rank = { error: 2, warn: 1, ok: 0 };
-  const allSets = datasetRuns();
-  fillDatasetSelect([...allSets.keys()]);
-  const entries = [...allSets].filter(([name]) => (!state.ovDataset || name === state.ovDataset) && (!filter || name.toLowerCase().includes(filter)));
+function renderLeft() {
+  const dsBox = document.getElementById("datasets"), calBox = document.getElementById("calendar");
+  const dayBox = document.getElementById("dayruns"), mBox = document.getElementById("models");
+  if (!state.exports.length) {
+    dsBox.replaceChildren(h("h2", {}, "Datasets"), emptyState());
+    for (const b of [calBox, dayBox, mBox]) { b.replaceChildren(); b.style.display = "none"; }
+    return;
+  }
+  for (const b of [calBox, dayBox, mBox]) b.style.display = "";
+  const all = datasetRuns();
+  for (const n of [...state.dsPick]) if (!all.has(n)) state.dsPick.delete(n);
+  const entries = [...all].filter(([n]) => !state.dsPick.size || state.dsPick.has(n));
+  // the run on the right is one of the datasets shown: else the newest of them
+  if (!state.sel || !entries.some(([n]) => n === datasetOf(state.sel))) {
+    const newest = entries.map(([, runs]) => runs[runs.length - 1]).sort((a, b) => (a.time < b.time ? 1 : -1))[0];
+    if (newest) { selectRun(newest); state.ovDay = dayKeyOf(newest.time); state.ovMonth = null; }
+  }
   const days = runsPerDay(entries), keys = dayKeys(days);
-  if (!days.has(state.ovDay)) state.ovDay = keys[keys.length - 1] || null;
-  calBox.append(renderOvCalendar(days));
-  if (!entries.length) { box.append(h("div", { class: "muted" }, "No dataset matches.")); return; }
-
-  /* per dataset: its runs per day, in order, each with its status and its number within the day */
-  const rows = entries.map(([name, all]) => {
-    const perDay = new Map();
-    for (const d of days.values()) for (const r of d.runs) if (r.name === name) {
-      if (!perDay.has(d.key)) perDay.set(d.key, []);
-      perDay.get(d.key).push(r);
-    }
-    for (const list of perDay.values()) { list.sort((a, b) => (a.run.time < b.run.time ? -1 : 1)); list.forEach((r, i) => (r.seq = i + 1)); }
-    const latest = all[all.length - 1], ago = daysAgo(latest.time), models = [...new Set(all.flatMap(e => [...modelsOf(e)]))].sort();
-    const status = days.get(dayKeyOf(latest.time)).runs.find(r => r.run === latest).st;
-    return { name, all, latest, days: ago, models, perDay, overdue: ago >= state.staleDays, status };
-  }).sort((a, b) => Math.max(rank[b.status.level], b.status.drop ? 1 : 0) - Math.max(rank[a.status.level], a.status.drop ? 1 : 0) || (b.overdue - a.overdue) || a.name.localeCompare(b.name));
-
-  const bad = rows.filter(r => r.status.level === "error").length, warn = rows.filter(r => r.status.level === "warn").length, late = rows.filter(r => r.overdue).length, drops = rows.filter(r => r.status.drop).length;
-  box.append(h("div", { class: "ovsum" },
-    h("span", { class: "badge" }, rows.length + (rows.length === 1 ? " dataset" : " datasets")),
-    bad ? h("span", { class: "badge error" }, bad + " with errors in the latest run") : null,
-    warn ? h("span", { class: "badge warn" }, warn + " with warnings in the latest run") : null,
-    late ? h("span", { class: "badge chg" }, "⚑ " + late + " without a recent run") : null,
-    drops ? h("span", { class: "badge warn" }, "▼ " + drops + " with fewer resources than the run before") : null,
-    !bad && !warn && !late && !drops ? h("span", { class: "badge ok" }, "nothing wrong in the latest runs") : null));
-
-  /* the days shown: 14 days with runs, around the picked day */
-  const at = Math.max(0, keys.indexOf(state.ovDay));
-  const start = Math.max(0, Math.min(keys.length - OV_MAX_DAYS, at - Math.floor(OV_MAX_DAYS / 2)));
-  const cols = keys.slice(start, start + OV_MAX_DAYS);
-  const pick = k => { state.ovDay = k; const t = new Date(days.get(k).time); state.ovMonth = { y: t.getFullYear(), m: t.getMonth() }; renderOverview(); };
-
-  const tipOf = (r, st, model) => (model ? model + " · " : "") + "run " + r.seq + " of the day · " + when(r.run.time) + " · " + fmt(st.seen) + " resources" +
-    (st.missing && st.missing.length ? " · missing: " + st.missing.join(", ") : "") + (st.errors ? " · " + st.errors + " error rule" + (st.errors > 1 ? "s" : "") : "") +
-    (st.warns ? " · " + st.warns + " warning rule" + (st.warns > 1 ? "s" : "") : "") + (st.skipped ? " · " + st.skipped + " dropped" : "") + (st.drop ? " · fewer than the run before (" + fmt(st.before) + ")" : "");
-  /* one cell: the runs of a dataset (or one model of it) on one day, as numbered boxes */
-  const dayCell = (row, k, model) => {
-    const list = row.perDay.get(k) || [], td = h("td", { class: k === state.ovDay ? "selday" : null });
-    if (!list.length) return td;
-    const shown = list.length > OV_MAX_PER_DAY ? list.slice(-(OV_MAX_PER_DAY - 1)) : list;
-    const boxes = shown.map((r, idx) => {
-      let st = r.st, cls;
-      if (model) {
-        const ms = modelStatus(r.run, model);
-        if (!ms) return h("div", { class: "ovc mini missing", title: model + " missing in run " + r.seq + " of the day (" + when(r.run.time) + ")", onclick: () => openRun(r.run, model) }, String(r.seq));
-        const prevRun = row.all[row.all.indexOf(r.run) - 1], before = prevRun ? (modelStatus(prevRun, model) || {}).seen || 0 : 0;
-        st = { ...ms, before, drop: before > 0 && ms.seen < before && significant(ms.seen, before) };
-      }
-      cls = "ovc mini " + st.level + (st.drop ? " drop" : "");
-      return h("div", { class: cls, title: tipOf(r, st, model), onclick: () => openRun(r.run, model) }, String(r.seq));
-    });
-    if (shown.length < list.length) boxes.unshift(h("div", { class: "ovc mini more", title: (list.length - shown.length) + " earlier runs that day: see the list below", onclick: () => pick(k) }, "+" + (list.length - shown.length)));
-    td.append(h("div", { class: "minis" }, boxes));
-    return td;
-  };
-
-  const head = h("tr", {}, h("th", { class: "nm" }, "Dataset"), h("th", { class: "last" }, "Last run"),
-    cols.map(k => {
-      const t = new Date(days.get(k).time);
-      return h("th", { class: "dayh" + (k === state.ovDay ? " selday" : ""), title: dayLabel(t) + " · click to list its runs", onclick: () => pick(k) },
-        h("div", { class: "small" }, t.toLocaleDateString([], { weekday: "short" })), dayMonth(t));
-    }));
-  const body = h("tbody", {});
-  for (const r of rows) {
-    const open = state.ovOpen.has(r.name);
-    const latestLabel = r.days === 0 ? "today" : r.days === 1 ? "1 day ago" : r.days + " days ago";
-    body.append(h("tr", { class: "dsrow" },
-      h("td", { class: "nm" }, h("button", { class: "twist", onclick: () => { open ? state.ovOpen.delete(r.name) : state.ovOpen.add(r.name); renderOverview(); } }, open ? "⊟" : "⊞"),
-        h("a", { class: "dsname", href: "#", onclick: ev => { ev.preventDefault(); openRun(r.latest, null); } }, r.name)),
-      h("td", { class: "last" }, r.overdue ? h("span", { class: "late", title: "No run for " + r.days + " days (flagged from " + state.staleDays + ")" }, "⚑ " + latestLabel) : h("span", { class: "muted small" }, latestLabel)),
-      cols.map(k => dayCell(r, k, null))));
-    if (open) for (const m of r.models) {
-      const latestSt = modelStatus(r.latest, m);
-      body.append(h("tr", { class: "modelrow" },
-        h("td", { class: "nm" }, h("span", { class: "mname" }, m), latestSt ? h("span", { class: "muted small" }, " " + fmt(latestSt.seen)) : null),
-        h("td", { class: "last" }),
-        cols.map(k => dayCell(r, k, m))));
-    }
-  }
-  const nav = h("div", { class: "ovnav" },
-    h("button", { class: "small", disabled: start <= 0 ? "" : null, title: "Earlier days", onclick: () => pick(keys[Math.max(0, start - 1)]) }, "‹ earlier"),
-    h("span", { class: "muted small" }, "Columns are days with a run; the numbers are the runs of that day, in order. Click a box to open that run."),
-    h("button", { class: "small", disabled: start + OV_MAX_DAYS >= keys.length ? "" : null, title: "Later days", onclick: () => pick(keys[Math.min(keys.length - 1, start + OV_MAX_DAYS)]) }, "later ›"));
-  box.append(nav, h("div", { class: "ovscroll" }, h("table", { class: "ov" }, h("thead", {}, head), body)));
-  if (state.ovDay) dayBox.append(renderOvDay(days));
+  if (!days.has(state.ovDay)) { state.ovDay = state.sel && days.has(dayKeyOf(state.sel.time)) ? dayKeyOf(state.sel.time) : keys[keys.length - 1] || null; state.ovMonth = null; }
+  dsBox.replaceChildren(...renderDatasetButtons(all));
+  calBox.replaceChildren(h("h2", {}, "Calendar"), renderOvCalendar(days));
+  dayBox.replaceChildren(...renderDayRuns(days));
+  mBox.replaceChildren(...renderModelButtons(all));
+  renderRequirementButtons();
 }
 
-/* the dataset dropdown: every dataset in the folder, keeps the pick */
-function fillDatasetSelect(names) {
-  const sel = document.getElementById("ovDataset");
-  if (state.ovDataset && !names.includes(state.ovDataset)) state.ovDataset = "";
-  const want = ["", ...names.sort()].join("\u0000");
-  if (sel.dataset.names !== want) {
-    sel.replaceChildren(h("option", { value: "" }, "All datasets"), names.map(n => h("option", { value: n }, n)));
-    sel.dataset.names = want;
-  }
-  sel.value = state.ovDataset;
+/* one button per dataset, coloured by its latest run; click to show only its runs (click more to add them, again to take one off) */
+function renderDatasetButtons(all) {
+  const any = state.dsPick.size > 0;
+  const toggle = name => { state.dsPick.has(name) ? state.dsPick.delete(name) : state.dsPick.add(name); state.ovMonth = null; render(); };
+  const items = [...all].map(([name, runs]) => {
+    const st = datasetRunStatus(runs, datasetModels(runs), runs.length - 1), latest = runs[runs.length - 1], ago = daysAgo(latest.time);
+    return { name, runs, st, latest, ago, overdue: ago >= state.staleDays };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const late = items.filter(i => i.overdue).length;
+  const agoText = n => (n === 0 ? "today" : n === 1 ? "1 day ago" : n + " days ago");
+  return [
+    h("h2", {}, "Datasets", any ? h("button", { class: "small clear", title: "Show every dataset again", onclick: () => { state.dsPick.clear(); state.ovMonth = null; render(); } }, "show all") : null),
+    h("div", { class: "chips" }, items.map(i => h("button", {
+      class: "ovc " + i.st.level + (i.st.drop ? " drop" : "") + (state.dsPick.has(i.name) ? " pick" : any ? " dim" : ""),
+      title: i.name + " · " + plural(i.runs.length, "run") + " · latest " + when(i.latest.time) + " (" + agoText(i.ago) + ")" +
+        (i.overdue ? " · ⚑ no run for " + i.ago + " days" : "") + (whyText(i.st) ? " · latest run: " + whyText(i.st) : ""),
+      onclick: () => toggle(i.name),
+    }, h("span", { class: "nm" }, (i.overdue ? "⚑ " : "") + i.name), h("span", { class: "cnt" }, String(i.runs.length))))),
+    h("div", { class: "legend" },
+      late ? h("span", {}, "⚑ no run for " + state.staleDays + "+ days") : null,
+      h("span", {}, h("i", { style: "background:#8fd19e" }), "OK"),
+      h("span", {}, h("i", { style: "background:#f8c15c" }), "warnings"),
+      h("span", {}, h("i", { style: "background:#e45a72" }), "errors, dropped or missing"),
+      h("span", {}, h("i", { class: "ovmiss" }), "model missing"),
+      h("span", {}, "▼ fewer resources")),
+  ];
 }
 
-/* every run of the shown datasets, per day (dayKeyOf), with its status as part of its dataset; a day takes the worst of its runs */
+/* every run of the shown datasets, per day (dayKeyOf), with its status as part of its dataset and its number within
+   the day for its dataset (1 = its first run that day); a day takes the worst of its runs */
 function runsPerDay(entries) {
   const rank = { ok: 0, warn: 1, error: 2 }, days = new Map();
   for (const [name, all] of entries) {
-    const models = [...new Set(all.flatMap(e => [...modelsOf(e)]))].sort();
+    const models = datasetModels(all), perDay = new Map();
     all.forEach((run, i) => {
       const k = dayKeyOf(run.time), st = datasetRunStatus(all, models, i);
+      perDay.set(k, (perDay.get(k) || 0) + 1);
       if (!days.has(k)) days.set(k, { key: k, time: run.time, level: "ok", runs: [] });
       const d = days.get(k);
-      d.runs.push({ name, run, st, models });
+      d.runs.push({ name, run, st, models, seq: perDay.get(k) });
       if (rank[st.level] > rank[d.level]) d.level = st.level;
     });
   }
@@ -911,6 +816,16 @@ function runsPerDay(entries) {
 }
 
 const dayKeys = days => [...days.values()].sort((a, b) => (a.time < b.time ? -1 : 1)).map(d => d.key);
+
+/* pick a day: the calendar moves to it and its newest run is shown */
+function pickDay(days, k) {
+  const d = days.get(k);
+  if (!d) return;
+  state.ovDay = k;
+  const t = new Date(d.time); state.ovMonth = { y: t.getFullYear(), m: t.getMonth() };
+  if (!state.sel || dayKeyOf(state.sel.time) !== k) selectRun(d.runs[0].run);
+  render();
+}
 
 /* a small month calendar: a day with runs is coloured by its worst run; click it to see that day's runs */
 function renderOvCalendar(days) {
@@ -921,74 +836,103 @@ function renderOvCalendar(days) {
     state.ovMonth = { y: d.getFullYear(), m: d.getMonth() };
   }
   const { y, m } = state.ovMonth;
-  const move = n => { const d = new Date(y, m + n, 1); state.ovMonth = { y: d.getFullYear(), m: d.getMonth() }; renderOverview(); };
+  const move = n => { const d = new Date(y, m + n, 1); state.ovMonth = { y: d.getFullYear(), m: d.getMonth() }; renderLeft(); };
   const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, count = new Date(y, m + 1, 0).getDate();
   const todayKey = dayKeyOf(new Date().toISOString());
   const grid = h("div", { class: "calgrid" }, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(w => h("div", { class: "wd" }, w)),
     Array.from({ length: lead }, () => h("div", {})));
-  let inMonth = { ok: 0, warn: 0, error: 0 };
+  const inMonth = { ok: 0, warn: 0, error: 0 };
   for (let n = 1; n <= count; n++) {
     const k = y + "-" + (m + 1) + "-" + n, d = days.get(k);
     const cls = "calc" + (d ? " has " + d.level : "") + (k === todayKey ? " today" : "") + (d && k === state.ovDay ? " sel" : "");
     if (d) inMonth[d.level]++;
-    const tip = d ? d.runs.length + (d.runs.length === 1 ? " run" : " runs") + ": " + [...new Set(d.runs.map(r => r.name))].join(", ") : "";
-    grid.append(h("div", { class: cls, title: tip || null, onclick: d ? () => { state.ovDay = k; renderOverview(); } : null },
+    const tip = d ? plural(d.runs.length, "run") + ": " + [...new Set(d.runs.map(r => r.name))].join(", ") : "";
+    grid.append(h("div", { class: cls, title: tip || null, onclick: d ? () => pickDay(days, k) : null },
       String(n), d && d.runs.length > 1 ? h("small", {}, "×" + d.runs.length) : null));
   }
   const monthName = first.toLocaleDateString([], { month: "long", year: "numeric" });
   return h("div", { class: "cal" },
-    h("div", { class: "calhead" }, h("button", { title: "Previous month", onclick: () => move(-1) }, "‹"), monthName, h("button", { title: "Next month", onclick: () => move(1) }, "›")),
-    grid,
-    h("div", { class: "calnote" }, inMonth.error + inMonth.warn + inMonth.ok
-      ? [inMonth.error ? inMonth.error + " red" : null, inMonth.warn ? inMonth.warn + " amber" : null, inMonth.ok ? inMonth.ok + " green" : null].filter(Boolean).join(" · ") + " days this month. Click a day for its runs."
-      : "No runs this month."),
-    keys.length ? h("div", { class: "calnote" }, h("a", { href: "#", onclick: ev => { ev.preventDefault(); const k = keys[keys.length - 1]; const d = new Date(days.get(k).time); state.ovMonth = { y: d.getFullYear(), m: d.getMonth() }; state.ovDay = k; renderOverview(); } }, "Latest day with a run")) : null);
+    h("div", { class: "calhead" }, h("button", { title: "Previous month", onclick: () => move(-1) }, "‹"),
+      h("span", { title: inMonth.error + inMonth.warn + inMonth.ok ? [inMonth.error ? inMonth.error + " red" : null, inMonth.warn ? inMonth.warn + " amber" : null, inMonth.ok ? inMonth.ok + " green" : null].filter(Boolean).join(" · ") + " days this month" : "No runs this month" }, monthName),
+      keys.length ? h("a", { href: "#", title: "Latest day with a run", onclick: ev => { ev.preventDefault(); pickDay(days, keys[keys.length - 1]); } }, "latest") : null,
+      h("button", { title: "Next month", onclick: () => move(1) }, "›")),
+    grid);
 }
 
-/* the runs of the day picked in the calendar, newest first: dataset, its models (click one to open it), resources and result */
-function renderOvDay(days) {
-  const keys = dayKeys(days);
-  if (!keys.length) return h("div", { class: "muted" }, "No dataset matches.");
-  if (!days.has(state.ovDay)) state.ovDay = keys[keys.length - 1];
-  const d = days.get(state.ovDay), at = keys.indexOf(state.ovDay);
-  const go = k => { state.ovDay = k; const t = new Date(days.get(k).time); state.ovMonth = { y: t.getFullYear(), m: t.getMonth() }; renderOverview(); };
-  const lvlText = { ok: "OK", warn: "Warnings", error: "Errors" };
-  const table = h("table", { class: "ovday" }, h("thead", {}, h("tr", {}, ["Time", "Dataset", "Run", "Models", "Resources", "Result"].map(t => h("th", {}, t)))));
-  const body = h("tbody", {});
-  for (const r of d.runs) {
-    const st = r.st, why = [];
-    if (st.errors) why.push(st.errors + " error rule" + (st.errors > 1 ? "s" : ""));
-    if (st.skipped) why.push(st.skipped + " dropped");
-    if (st.missing.length) why.push("missing: " + st.missing.join(", "));
-    if (st.warns) why.push(st.warns + " warning rule" + (st.warns > 1 ? "s" : ""));
-    if (st.drop) why.push("▼ fewer than before (" + fmt(st.before) + ")");
-    const chips = r.models.map(m => {
-      const ms = modelStatus(r.run, m);
-      return h("div", { class: "ovc " + (ms ? ms.level : "missing"), title: ms ? m + ": " + fmt(ms.seen) + " resources" : m + " is missing in this run", onclick: ev => { ev.stopPropagation(); openRun(r.run, m); } }, m);
-    });
-    body.append(h("tr", { class: "dayrun", onclick: () => openRun(r.run, null) },
-      h("td", { class: "small" }, new Date(r.run.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
-      h("td", {}, h("b", {}, r.name)),
-      h("td", {}, h("div", { class: "ovc mini " + st.level, title: "Run " + r.seq + " of this dataset on this day" }, String(r.seq || 1))),
-      h("td", {}, h("div", { class: "chips" }, chips)),
-      h("td", {}, fmt(st.seen)),
-      h("td", {}, h("span", { class: "badge " + st.level }, lvlText[st.level]), why.length ? h("div", { class: "muted small" }, why.join(" · ")) : null)));
-  }
-  table.append(body);
-  return h("div", {},
+/* the runs of the picked day, newest first: their number within the day and, unless one dataset is picked, the dataset */
+function renderDayRuns(days) {
+  const keys = dayKeys(days), d = days.get(state.ovDay);
+  if (!d) return [h("h2", {}, "Runs"), h("div", { class: "muted small" }, "No runs.")];
+  const at = keys.indexOf(state.ovDay), cmp = cmpExp(), showName = state.dsPick.size !== 1;
+  const lvlText = { ok: "OK", warn: "warnings", error: "errors" };
+  return [
+    h("h2", {}, "Runs"),
     h("div", { class: "dayhead" },
-      h("button", { class: "small", disabled: at <= 0 ? "" : null, title: "Previous day with a run", onclick: () => go(keys[at - 1]) }, "‹"),
+      h("button", { class: "small", disabled: at <= 0 ? "" : null, title: "Previous day with a run", onclick: () => pickDay(days, keys[at - 1]) }, "‹"),
       h("h3", {}, dayLabel(d.time)),
-      h("button", { class: "small", disabled: at >= keys.length - 1 ? "" : null, title: "Next day with a run", onclick: () => go(keys[at + 1]) }, "›"),
-      h("span", { class: "muted small" }, d.runs.length + (d.runs.length === 1 ? " run" : " runs") + " · click a run or a model to open it")),
-    h("div", { class: "ovscroll" }, table));
+      h("button", { class: "small", disabled: at >= keys.length - 1 ? "" : null, title: "Next day with a run", onclick: () => pickDay(days, keys[at + 1]) }, "›")),
+    h("div", { class: "runs" }, d.runs.map(r => {
+      const t = ruleCounts(r.run), why = whyText(r.st);
+      return h("div", {
+        class: "runrow" + (r.run === state.sel ? " sel" : "") + (r.run === cmp ? " cmp" : ""),
+        title: r.name + " · run " + r.seq + " of the day · " + when(r.run.time) + " · " + fmt(r.st.seen) + " resources · " + lvlText[r.st.level] + (why ? " · " + why : ""),
+        onclick: () => { selectRun(r.run); render(); },
+      },
+        h("span", { class: "ovc mini " + r.st.level + (r.st.drop ? " drop" : "") }, String(r.seq)),
+        h("span", { class: "what" }, h("span", { class: "rt" }, hhmm(r.run.time)), showName ? h("span", { class: "dsn" }, r.name) : null),
+        t.errs ? h("span", { class: "badge error" }, t.errs) : null, t.warns ? h("span", { class: "badge warn" }, t.warns) : null,
+        !t.errs && !t.warns ? h("span", { class: "badge ok" }, "clean") : null,
+        r.run !== state.sel ? h("button", { class: "small cbtn" + (r.run === cmp ? " on" : ""), title: "compare the shown run with this one", onclick: ev => { ev.stopPropagation(); setCompare(r.run); } }, "⇄") : null);
+    })),
+  ];
 }
 
-/* Pick an export (a request: source + query), then one of its runs. Runs are numbered in the order they
-   happened and listed newest first under their date; the compare button sets the run to compare with. */
+/* one button per model of the shown run's dataset, coloured by how it fared in that run; click to see its findings */
+function renderModelButtons(all) {
+  const out = [h("h2", {}, "Models")];
+  if (!state.sel) return [...out, h("div", { class: "muted small" }, "Pick a run.")];
+  const runs = all.get(datasetOf(state.sel)) || [state.sel];
+  const models = datasetModels(runs);
+  out.push(h("div", { class: "chips" }, models.map(m => {
+    const ms = modelStatus(state.sel, m), on = state.selNode === m;
+    const tip = ms ? m + ": " + fmt(ms.seen) + " resources" + (ms.errors ? " · " + plural(ms.errors, "error rule") : "") + (ms.warns ? " · " + plural(ms.warns, "warning rule") : "") + (ms.skipped ? " · " + fmt(ms.skipped) + " dropped" : "")
+      : m + " is missing in this run: other runs of the dataset have it";
+    return h("button", { class: "ovc " + (ms ? ms.level : "missing") + (on ? " pick" : state.selNode ? " dim" : ""), title: tip, onclick: () => { state.selNode = on ? null : m; render(); } },
+      m, ms ? h("span", { class: "cnt" }, fmt(ms.seen)) : null);
+  })));
+  return out;
+}
+
+/* one button per data requirement of the exported dataset with findings in the shown run (FX-DATA-040/041/042),
+   with how many of those findings are its; click to show only what it needs. Hidden for runs without them. */
+function renderRequirementButtons() {
+  const box = document.getElementById("requirements");
+  const fs = state.sel ? state.sel.findings.filter(f => isDatasetRule(f.code)) : [];
+  const per = new Map(); // requirement -> { n: findings, models }
+  for (const f of fs) for (const r of reqsOf(f)) {
+    if (!per.has(r)) per.set(r, { n: 0, models: new Set() });
+    per.get(r).n++; per.get(r).models.add(f.resource_type);
+  }
+  if (state.reqPick && !per.has(state.reqPick)) state.reqPick = null;
+  if (!per.size) { box.replaceChildren(); box.style.display = "none"; return; }
+  box.style.display = "";
+  const pick = state.reqPick;
+  box.replaceChildren(
+    h("h2", { title: "What the data requirements of the exported dataset need and did not get: elements, resource types, codes" }, "Requirements",
+      pick ? h("button", { class: "small clear", onclick: () => { state.reqPick = null; render(); } }, "show all") : null),
+    h("div", { class: "chips" }, [...per].sort((a, b) => a[0].localeCompare(b[0])).map(([r, x]) =>
+      h("button", { class: "ovc warn" + (pick === r ? " pick" : pick ? " dim" : ""), title: r + ": " + plural(x.n, "finding") + " on " + [...x.models].sort().join(", "),
+        onclick: () => {
+          state.reqPick = pick === r ? null : r;
+          // open a model where it has findings, when the shown one has none
+          if (state.reqPick && !x.models.has(state.selNode)) state.selNode = [...x.models].sort()[0];
+          render();
+        } }, h("span", { class: "nm" }, r), h("span", { class: "cnt" }, String(x.n))))));
+}
+
 const dayLabel = t => new Date(t).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const dayKeyOf = t => { const d = new Date(t); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
-const ruleCounts = e => ({ errs: e.findings.filter(f => (SEV[f.severity] ?? 0) >= 2).length, warns: e.findings.filter(f => SEV[f.severity] === 1).length });
+const ruleCounts = e => ({ errs: countRules(e.findings, f => (SEV[f.severity] ?? 0) >= 2), warns: countRules(e.findings, f => SEV[f.severity] === 1) });
 
 /* Nothing to show: say which folder is read and when findings get written there. */
 function emptyState() {
@@ -1002,142 +946,94 @@ function emptyState() {
     h("div", { class: "small" }, "A plain search on the API server does not write findings. The folder is ", h("code", {}, "output.findings.dir"), ", or ", h("code", {}, "<output.local.dir>/findings"), " of the config this server was started with. Run one with that config, then press Refresh."));
 }
 
-function renderCalendar() {
-  const box = document.getElementById("calendar");
-  box.replaceChildren(h("h2", {}, "Exports"));
-  if (!state.exports.length) { box.append(emptyState()); return; }
-
-  const groups = [...state.groups.keys()];
-  box.append(h("select", { style: "width:100%;margin-bottom:8px", onchange: e => {
-      const list = state.groups.get(e.target.value) || [];
-      state.filter = e.target.value; state.cmpMode = "auto";
-      if (list.length) { state.sel = list[list.length - 1]; state.selNode = defaultNode(state.sel); }
-      render();
-    } },
-    groups.map(g => { const [src, q] = g.split("|"); return h("option", { value: g, selected: g === state.filter }, (q || "(unnamed)") + (src ? "  ·  " + src : "") + "  (" + state.groups.get(g).length + " runs)"); })));
-
-  const list = state.groups.get(state.filter) || [], cmp = cmpExp();
-  const seq = new Map(list.map((e, i) => [e, i + 1]));
-  const at = state.sel ? list.indexOf(state.sel) : -1;
-  box.append(h("div", { class: "pickbar" },
-    h("button", { class: "small", disabled: at <= 0, onclick: () => stepRun(-1) }, "‹ older"),
-    h("button", { class: "small", disabled: at < 0 || at >= list.length - 1, onclick: () => stepRun(1) }, "newer ›"),
-    h("span", { class: "spacer" }),
-    h("button", { class: "small" + (state.cmpMode === "auto" ? " on" : ""), title: "compare with the run before the selected one", onclick: () => { state.cmpMode = "auto"; render(); } }, "vs previous"),
-    h("button", { class: "small" + (state.cmpMode === "none" ? " on" : ""), onclick: () => { state.cmpMode = "none"; render(); } }, "no comparison")));
-
-  const days = new Map();
-  for (const e of [...list].reverse()) { const k = dayKeyOf(e.time); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
-  const wrap = h("div", { class: "runs" });
-  for (const [k, runs] of days) {
-    const folded = state.folded.has(k);
-    wrap.append(h("div", { class: "rundate", onclick: () => { folded ? state.folded.delete(k) : state.folded.add(k); renderCalendar(); } },
-      h("span", { class: "caret" }, folded ? "▸" : "▾"), dayLabel(runs[0].time), h("span", { class: "muted" }, " · " + runs.length + (runs.length === 1 ? " run" : " runs"))));
-    if (folded) continue;
-    for (const e of runs) {
-      const t = ruleCounts(e);
-      wrap.append(h("div", { class: "runrow" + (e === state.sel ? " sel" : "") + (e === cmp ? " cmp" : ""), onclick: () => pickExport(e), title: when(e.time) },
-        h("span", { class: "seq" }, "#" + seq.get(e)),
-        h("span", { class: "rt" }, hhmm(e.time)),
-        h("span", { class: "grow" }),
-        t.errs ? h("span", { class: "badge error" }, t.errs) : null, t.warns ? h("span", { class: "badge warn" }, t.warns) : null, !t.errs && !t.warns ? h("span", { class: "badge ok" }, "clean") : null,
-        e === state.sel ? h("span", { class: "pill" }, "run") : null,
-        e === cmp ? h("span", { class: "pill cmp" }, "compare") : null,
-        e !== state.sel ? h("button", { class: "small cbtn" + (e === cmp ? " on" : ""), title: "compare the selected run with this one", onclick: ev => { ev.stopPropagation(); setCompare(e); } }, "⇄") : null));
-    }
-  }
-  box.append(wrap);
-  if (cmp && state.sel && groupOf(cmp) !== groupOf(state.sel)) box.append(h("div", { class: "small", style: "color:var(--warn)" }, "The compared run is a different export."));
-}
-
 function stepRun(d) {
   const list = state.groups.get(state.filter) || [], i = list.indexOf(state.sel) + d;
-  if (i >= 0 && i < list.length) pickExport(list[i]);
+  if (i < 0 || i >= list.length) return;
+  selectRun(list[i]);
+  state.ovDay = dayKeyOf(list[i].time); state.ovMonth = null;
+  render();
 }
 function setCompare(e) {
   if (e === state.sel) return;
   state.cmp = e; state.cmpMode = "picked"; render();
 }
 
-/* open on the model with the most severe findings, so the field card is there from the start */
+/* open on the model with the most severe findings */
 function defaultNode(exp) {
   const models = buildTree(exp).models.filter(m => m.sub.length);
   models.sort((a, b) => b.sev - a.sev || b.sub.length - a.sub.length);
   return models.length ? models[0].path : null;
 }
 
-function pickExport(e) {
-  const keepNode = state.selNode && buildTree(e).index.has(state.selNode);
-  state.sel = e; state.filter = groupOf(e);
-  if (!keepNode) state.selNode = defaultNode(e);
-  if (state.cmpMode === "picked" && state.cmp === e) state.cmpMode = "auto";
-  render();
-}
-function renderTree() {
-  const box = document.getElementById("tree");
-  box.replaceChildren(h("h2", {}, "Models and fields"));
-  if (!state.sel) { box.append(h("div", { class: "empty" }, "Select a run.")); return; }
-  box.append(h("div", { class: "muted small" }, state.sel.query + " · " + when(state.sel.time)));
-  const { models } = buildTree(state.sel);
-  const ul = h("ul", { class: "tree" });
-  const nodeEl = n => {
-    const open = !state.collapsed.has(n.path), hasKids = n.kids.size > 0;
-    const sv = n.sev < 0 ? "ok" : sevName(n.sev);
-    const stat = n.model ? state.sel.seen[n.name] : null;
-    const row = h("div", { class: "row " + (n.sev < 0 ? "" : sv) + (n.model ? " model" : "") + (state.selNode === n.path ? " sel" : ""), onclick: () => { state.selNode = n.path; renderTree(); renderDetail(); } },
-      h("span", { class: "caret", onclick: ev => { ev.stopPropagation(); open ? state.collapsed.add(n.path) : state.collapsed.delete(n.path); renderTree(); } }, hasKids ? (open ? "▾" : "▸") : ""),
-      h("span", { class: "name" }, n.name),
-      stat ? h("span", { class: "muted small" }, fmt(stat.seen) + " resources" + (stat.skipped ? ", " + fmt(stat.skipped) + " skipped" : "")) : null,
-      h("span", { class: "grow" }),
-      n.errors ? h("span", { class: "badge error" }, n.errors) : null,
-      n.warns ? h("span", { class: "badge warn" }, n.warns) : null,
-      n.sev < 0 ? h("span", { class: "dot", title: "no findings" }) : null);
-    const li = h("li", {}, row);
-    if (hasKids && open) li.append(h("ul", {}, [...n.kids.values()].sort((a, b) => b.sev - a.sev || a.name.localeCompare(b.name)).map(nodeEl)));
-    return li;
-  };
-  models.forEach(m => ul.append(nodeEl(m)));
-  box.append(ul);
+/* the run shown: its dataset and time, older/newer runs of the same export, and what it is compared with */
+function runHead(exp, cmp) {
+  const list = state.groups.get(groupOf(exp)) || [], at = list.indexOf(exp);
+  return h("div", {},
+    h("div", { class: "runhead" },
+      h("span", { class: "title" }, datasetOf(exp)),
+      h("span", { class: "muted" }, when(exp.time) + " · run " + (at + 1) + " of " + list.length),
+      h("span", { class: "spacer" }),
+      h("button", { class: "small", disabled: at <= 0, onclick: () => stepRun(-1) }, "‹ older"),
+      h("button", { class: "small", disabled: at < 0 || at >= list.length - 1, onclick: () => stepRun(1) }, "newer ›"),
+      h("button", { class: "small" + (state.cmpMode === "auto" ? " on" : ""), title: "compare with the run before this one", onclick: () => { state.cmpMode = "auto"; render(); } }, "vs previous"),
+      h("button", { class: "small" + (state.cmpMode === "none" ? " on" : ""), onclick: () => { state.cmpMode = "none"; render(); } }, "no comparison")),
+    h("div", { class: "small muted query", title: exp.query }, exp.query),
+    h("div", { class: "small muted" }, cmp ? ["Compared with ", h("span", { class: "pill cmp" }, datasetOf(cmp) + " · " + when(cmp.time))] : "No comparison.",
+      cmp && groupOf(cmp) !== groupOf(exp) ? h("span", { style: "color:var(--warn)" }, " (a different export)") : null));
 }
 
 function renderDetail() {
   const box = document.getElementById("detail");
   box.replaceChildren();
   const exp = state.sel;
-  if (!exp) return;
-  const cmp = cmpExp(), tree = buildTree(exp), node = state.selNode && tree.index.get(state.selNode);
+  if (!exp) { box.append(h("div", { class: "empty" }, state.exports.length ? "Pick a run on the left." : "No findings yet.")); return; }
+  const cmp = cmpExp(), model = state.selNode, node = model && buildTree(exp).index.get(model);
+  box.append(runHead(exp, cmp));
 
-  if (!node) {
-    box.append(h("h2", {}, "Overview"), h("div", { class: "muted" }, "Pick a model or field in the tree to see its invalid values."));
-    if (cmp) box.append(h("h2", { style: "margin-top:16px" }, "Biggest differences with the compared run"), overviewEl(exp, cmp));
+  if (!model) {
+    box.append(h("h2", { style: "margin-top:16px" }, "Differences"), h("div", { class: "muted small" }, "Pick a model on the left to see its findings."));
+    if (cmp) box.append(overviewEl(exp, cmp));
     return;
   }
+  box.append(h("h2", { style: "margin-top:16px" }, "Model"), h("div", { style: "font-size:16px;font-weight:600" }, model));
+  if (!node) { box.append(h("div", { style: "margin-top:8px" }, h("span", { class: "badge error" }, "missing in this run"), h("span", { class: "muted small" }, "  other runs of this dataset have it"))); return; }
 
-  const cmpNode = cmp && buildTree(cmp).index.get(node.path);
-  const model = node.path.split(".")[0], total = modelTotal(exp, model), cTotal = modelTotal(cmp, model);
-  box.append(h("h2", {}, node.model ? "Model" : "Field"), h("div", { style: "font-size:16px;font-weight:600;word-break:break-all" }, node.path));
-
-  const nulls = nullCount(node.sub), cNulls = cmpNode ? nullCount(cmpNode.sub) : 0;
+  const cmpNode = cmp && buildTree(cmp).index.get(model);
+  const total = modelTotal(exp, model), cTotal = modelTotal(cmp, model), s = exp.seen[model], cs = cmp && cmp.seen[model];
+  // faulty: every resource with a finding, the skipped ones (failed validation, dropped) among them;
+  // files written before clean resources were counted only know the skipped ones
+  const faultyOf = x => (x ? (x.clean !== undefined ? x.seen - x.clean : x.skipped) : 0);
+  const faulty = faultyOf(s), cFaulty = faultyOf(cs);
   box.append(h("div", { class: "stats" },
-    node.model && total ? stat("Resources", fmt(total), cmp && cTotal ? deltaEl(total, cTotal) : null) : null,
-    node.model && total ? stat("Skipped", fmt(exp.seen[model].skipped) + " (" + pct(exp.seen[model].skipped, total) + ")", cmp && cTotal ? deltaEl(exp.seen[model].skipped, cmp.seen[model].skipped) : null) : null,
-    node.model && total && exp.seen[model].clean !== undefined ? stat("Without findings", fmt(exp.seen[model].clean) + " (" + pct(exp.seen[model].clean, total) + ")", cmp && cTotal && cmp.seen[model].clean !== undefined ? deltaEl(exp.seen[model].clean, cmp.seen[model].clean) : null) : null,
-    node.prof ? null : stat("Empty / missing", fmt(nulls) + " (" + pct(nulls, total) + ")", cmp ? deltaEl(nulls, cNulls) : null)));
-  if (node.prof) box.append(contentsCard(node.prof, cmpNode && cmpNode.prof));
-  const good = exp.seen[model];
-  if (good && good.examples && good.examples.length)
-    box.append(exampleList({ resource_type: model, path: node.model ? "" : node.path, examples: good.examples, samples: good.samples }, true));
+    total ? stat("Resources", fmt(total), cs ? deltaEl(total, cTotal) : null) : null,
+    total && s.clean !== undefined ? stat("Without findings", fmt(s.clean) + " (" + pct(s.clean, total) + ")", cs && cs.clean !== undefined ? deltaEl(s.clean, cs.clean) : null) : null,
+    total ? h("div", { class: "stat", title: "Resources with at least one finding (an empty or missing element, an invalid code, ...). Skipped resources failed validation and were left out of the output." },
+      h("span", { class: "muted small" }, "Faulty resources"), h("b", {}, fmt(faulty) + " (" + pct(faulty, total) + ")"),
+      h("span", { class: "muted small" }, "of which " + fmt(s.skipped) + " skipped"), cs ? h("div", {}, deltaEl(faulty, cFaulty)) : null) : null));
+  if (s && s.examples && s.examples.length) box.append(exampleList({ resource_type: model, path: "", examples: s.examples, samples: s.samples }, true));
 
-  const key = f => fkey(f), have = new Set(node.sub.map(key));
-  const gone = cmpNode ? cmpNode.sub.filter(f => !have.has(key(f))) : [];
-  if (!node.sub.length && !gone.length) { box.append(h("div", { class: "muted" }, "No findings on this " + (node.model ? "model" : "field or below") + (cmp ? ", in either run." : "."))); return; }
-
-  const cmpBy = cmpNode ? new Map(cmpNode.sub.map(f => [key(f), f])) : new Map();
-  const order = list => [...list].sort((a, b) => (SEV[b.severity] ?? 0) - (SEV[a.severity] ?? 0) || b.count - a.count);
-  const section = (title, list) => list.length ? [h("h2", { style: "margin-top:14px" }, title), ...order(list).map(f => findingCard(f, exp, cmp, cmpBy.get(key(f)), !!cmp))] : [];
-  const own = node.own, below = node.sub.filter(f => !own.includes(f));
-  box.append(...section(node.model ? "Findings on the model" : "Findings on this field", own), ...section("Findings below", below));
+  // codes the dataset asks for that no resource carries: one card per field, over all requirements (see missingCodesCard)
+  const isMC = f => isMissingCodeRule(f.code);
+  // with a requirement picked, dataset findings show only what it needs (other findings stay)
+  const sub = node.sub.filter(f => !isMC(f) && neededByPick(f)), mc = node.sub.filter(isMC);
+  const cmpSub = cmpNode ? cmpNode.sub.filter(f => !isMC(f) && neededByPick(f)) : [], cmc = cmpNode ? cmpNode.sub.filter(isMC) : [];
+  const have = new Set(sub.map(fkey));
+  const gone = cmpSub.filter(f => !have.has(fkey(f)));
+  const cmpBy = new Map(cmpSub.map(f => [fkey(f), f]));
+  const order = list => [...list].sort((a, b) => (SEV[b.severity] ?? 0) - (SEV[a.severity] ?? 0) || (a.path || "").localeCompare(b.path || "") || b.count - a.count);
+  const mcPaths = [...new Set([...mc, ...cmc].filter(neededByPick).map(f => f.path))].sort();
+  if (state.reqPick) box.append(h("div", { class: "small", style: "margin-top:10px" }, h("span", { class: "badge warn" }, "Requirement " + state.reqPick),
+    h("span", { class: "muted" }, "  dataset findings show only what it needs. "),
+    h("a", { href: "#", onclick: ev => { ev.preventDefault(); state.reqPick = null; render(); } }, "show every requirement")));
+  if (sub.length || mcPaths.length) box.append(h("h2", { style: "margin-top:14px" }, "Findings"),
+    ...mcPaths.map(p => missingCodesCard(p, mc.filter(f => f.path === p), cmc.filter(f => f.path === p), exp, !!cmp)),
+    ...order(sub).map(f => findingCard(f, exp, cmp, cmpBy.get(fkey(f)), !!cmp)));
+  else box.append(h("div", { class: "muted", style: "margin-top:10px" }, "No findings on this model" + (cmp ? ", in either run." : ".")));
   if (gone.length) box.append(h("h2", { style: "margin-top:14px" }, "Only in the compared run"), ...order(gone).map(f => findingCard(null, exp, cmp, f, true)));
+
+  // what the source delivered per field: click a field to see its values and how its concept map treats them
+  const profs = [...exp.profile.values()].filter(p => (p.resource_type || p.path.split(".")[0]) === model).sort((a, b) => a.path.localeCompare(b.path));
+  if (profs.length) box.append(h("h2", { style: "margin-top:14px" }, "Contents per field"), ...profs.map(p => contentsCard(p, cmp && cmp.profile.get(p.path))));
 }
 
 const stat = (label, value, extra) => h("div", { class: "stat" }, h("span", { class: "muted small" }, label), h("b", {}, value), extra);
@@ -1194,12 +1090,17 @@ function valuesTable(now, before, total, cTotal, comparing, barClass, unit, extr
 }
 
 /* What the source delivered for this element (counted while the converter read its rows), and how the
-   concept map of its binding treats each code. */
+   concept map of its binding treats each code. Closed it shows the field and its counts; click it to open. */
 function contentsCard(p, q) {
   const comparing = !!q;
   const vals = r => { const m = new Map((r && r.values || []).map(v => [v.value, v.count])); if (r && r.empty) m.set("(empty)", r.empty); return m; };
   const rows = p.rows || 0, empty = p.empty || 0;
   const listed = p.values && p.values.length;
+  const open = state.openFields.has(p.path);
+  const head = h("div", { class: "head toggle", onclick: () => { open ? state.openFields.delete(p.path) : state.openFields.add(p.path); renderDetail(); } },
+    h("span", { class: "caret" }, open ? "▾" : "▸"), h("code", { class: "fpath" }, p.path), h("b", {}, "Contents"),
+    h("span", { class: "muted small" }, fmt(rows) + " rows · " + fmt(empty) + " empty (" + pct(empty, rows) + ") · " + fmt(p.distinct || 0) + (p.note && p.note.startsWith("more than") ? "+" : "") + " distinct"));
+  if (!open) return h("div", { class: "fcard" }, head); // asks the server about concept maps only once opened
   const m = listed ? mappingFor(p.path, p.values.map(v => v.value)) : null;
   const extra = mapColumn(p.path, m);
   const notMapped = extra ? m.codes.filter(c => (c.status === "default" || c.status === "none") && !state.ignored.has(ikey(p.path, c.code))).reduce((n, c) => n + ((p.values.find(v => v.value === c.code) || {}).count || 0), 0) : 0;
@@ -1210,9 +1111,8 @@ function contentsCard(p, q) {
     extra ? stat("Not mapped", fmt(notMapped) + " (" + pct(notMapped, rows) + ")", h("span", { class: "muted small" }, m.default ? "falls to default " + m.default.code : "passes through")) : null);
   const bound = m && m.bound ? h("div", { class: "small muted", style: "margin:4px 0 8px" }, "Bound to ", h("code", {}, m.valueset.split("/").pop()),
     m.has_map ? [" · concept map ", m.files.map(f => h("code", { style: "margin-right:6px" }, f))] : [" · no concept map targets it ", h("a", { class: "maplink", href: "/conceptmaps#new=" + enc(m.valueset) + "&back=" + enc("/findings"), onclick: saveNav }, "create one")]) : null;
-  return h("div", { class: "fcard" },
-    h("div", { class: "head" }, h("span", { class: "sev" }), h("b", {}, "Contents"), h("span", { class: "muted small" }, "as delivered by the source, before concept maps")),
-    h("div", { class: "body" }, tiles, bound,
+  return h("div", { class: "fcard" }, head,
+    h("div", { class: "body" }, h("div", { class: "small muted", style: "margin-top:4px" }, "As delivered by the source, before concept maps."), tiles, bound,
       p.note ? h("div", { class: "small muted", style: "margin:4px 0 8px" }, p.note.charAt(0).toUpperCase() + p.note.slice(1), p.min !== undefined && p.min !== "" ? h("span", {}, " · range ", h("code", {}, p.min + " – " + p.max)) : null) : null,
       extra ? bulkBar(p.path, m) : null,
       listed || empty ? valuesTable(vals(p), vals(q), rows, q ? q.rows || 0 : 0, comparing, "neutral", "Rows", extra) : null));
@@ -1236,22 +1136,109 @@ function findingCard(f, exp, cmp, old, comparing) {
   const nowN = f ? f.count : 0, oldN = old ? old.count : 0;
   return h("div", { class: "fcard" + (f ? "" : " gone") },
     h("div", { class: "head" },
-      h("span", { class: "sev " + sv }), h("code", {}, shown.code), h("b", {}, shown.message),
+      h("span", { class: "sev " + sv }), h("code", { class: "fpath", title: "field" }, shown.path || shown.resource_type),
+      h("code", {}, shown.code), h("b", {}, isDatasetRule(shown.code) ? splitRequirements(shown.message).text + " by the dataset" : shown.message),
       h("span", { style: "flex:1" }),
       h("span", {}, f ? fmt(nowN) + (total ? " of " + fmt(total) + " (" + pct(nowN, total) + ")" : "") + " resources" : "not in this run"),
       comparing ? (old ? h("span", { class: "small" }, "was " + fmt(oldN) + " ", deltaEl(nowN, oldN)) : h("span", { class: "badge chg" }, "new in this run")) : null),
-    h("div", { class: "small muted", style: "padding:4px 10px 0" }, shown.path || shown.resource_type, shown.profile ? "  ·  profile " + shown.profile.split("/").pop() : ""),
+    shown.profile ? h("div", { class: "small muted", style: "padding:4px 14px 0" }, "profile " + shown.profile.split("/").pop()) : null,
     h("div", { class: "body" },
+      reqButtons(reqsOf(shown)),
       bulk ? bulkBar(shown.path, bulk) : null,
       table,
       f && f.examples && f.examples.length ? exampleList(f) : null));
+}
+
+/* "... needed by dataset sb-ibd (k312-scopie, k363-calprotectin-before-scopie)": the requirements, and the message without them */
+function splitRequirements(msg) {
+  const m = /^(.*?)(?:, needed)? by dataset \S+ \(([^()]*)\)\s*$/.exec(msg || "");
+  return m ? { text: m[1], reqs: m[2].split(", ").filter(Boolean) } : { text: msg || "", reqs: [] };
+}
+
+/* findings about what the exported dataset's data requirements need: an element (040), a resource type (041), a code (042) */
+const isDatasetRule = code => code === "FX-DATA-040" || code === "FX-DATA-041" || code === "FX-DATA-042";
+const reqsOf = f => (isDatasetRule(f.code) ? splitRequirements(f.message).reqs : []);
+const neededByPick = f => !state.reqPick || !isDatasetRule(f.code) || reqsOf(f).includes(state.reqPick);
+
+/* "Needed by" buttons: click one to show only what that requirement needs, everywhere (the same filter as the
+   Requirements panel on the left); counts, when given, say how much of this card each one needs */
+function reqButtons(reqs, counts) {
+  if (!reqs.length) return null;
+  const pick = state.reqPick;
+  return h("div", { class: "chips", style: "margin:8px 0" },
+    h("span", { class: "muted small", style: "align-self:center" }, "Needed by:"),
+    reqs.map(r => h("button", { class: "ovc warn" + (pick === r ? " pick" : pick ? " dim" : ""),
+      title: pick === r ? "Show the findings of every requirement" : "Show only what " + r + " needs",
+      onclick: () => { state.reqPick = pick === r ? null : r; render(); } },
+    h("span", { class: "nm" }, r), counts ? h("span", { class: "cnt" }, String(counts(r))) : null)));
+}
+
+/* The codes a dataset asks for at one field that no exported resource carries (FX-DATA-042), over all its data
+   requirements. Not a count of resources: a list of codes. Each code says which requirements ask for it; the
+   requirement buttons show only the codes of one. The last column maps a source code onto a missing code. */
+function missingCodesCard(path, list, cmpList, exp, comparing) {
+  const codesOf = fs => {
+    const by = new Map(); // code -> requirements
+    for (const f of fs) {
+      const { reqs } = splitRequirements(f.message);
+      for (const v of f.values || []) {
+        if (!by.has(v.value)) by.set(v.value, new Set());
+        for (const r of reqs.length ? reqs : ["?"]) by.get(v.value).add(r);
+      }
+    }
+    return by;
+  };
+  const now = codesOf(list), before = codesOf(cmpList), shown = list.length ? list : cmpList;
+  // one card for every requirement's filter on this field (k312 on code, k363 on code:in, ...): a neutral title
+  const head = "codes the dataset filters on occur in no exported resource";
+  const reqs = [...new Set([...now.values()].flatMap(s => [...s]))].sort();
+  const pick = state.reqPick && reqs.includes(state.reqPick) ? state.reqPick : null;
+  const codes = [...new Set([...now.keys(), ...before.keys()])]
+    .filter(c => !pick || (now.get(c) || new Set()).has(pick))
+    .sort((a, b) => a.localeCompare(b));
+  const other = list.reduce((n, f) => n + (f.other_values || 0), 0); // files written before every code was kept
+  // the source codes left unmapped at this field: pick one, and every missing code gets one link to map it there
+  const sources = unmappedSources(exp, path), mm = mappingFor(path, sources);
+  let src = state.srcPick.get(path);
+  if (src === undefined || (src && !sources.includes(src))) src = sources[0] || "";
+  const map = missingCodeColumn(src ? [src] : [], mm);
+  const srcButtons = sources.length ? h("div", { class: "chips", style: "margin:8px 0" },
+    h("span", { class: "muted small", style: "align-self:center" }, "Unmapped source codes here:"),
+    sources.map(s => h("button", { class: "ovc ok" + (s === src ? " pick" : " dim"), title: "Map " + s + " onto a missing code (links in the last column)",
+      onclick: () => { state.srcPick.set(path, s); renderDetail(); } }, h("span", { class: "nm" }, s))),
+    h("button", { class: "ovc missing" + (src ? " dim" : " pick"), title: "Type the source code in the concept map editor",
+      onclick: () => { state.srcPick.set(path, ""); renderDetail(); } }, "other")) : null;
+  const needBy = reqButtons(reqs.filter(r => r !== "?"), r => [...now.values()].filter(s => s.has(r)).length);
+  const codeCell = c => { const [sys, code] = c.includes("|") ? [c.slice(0, c.lastIndexOf("|")), c.slice(c.lastIndexOf("|") + 1)] : ["", c];
+    return h("span", { title: c }, h("code", {}, code), sys ? h("span", { class: "muted small" }, "  " + sys) : null); };
+  const table = h("table", {},
+    h("tr", {}, h("th", {}, "Missing code"), h("th", {}, "Needed by"), h("th", {}, map.head)),
+    codes.map(c => {
+      const st = comparing ? (now.has(c) && !before.has(c) ? "new" : !now.has(c) ? "found now" : "") : "";
+      return h("tr", { class: st ? (st === "new" ? "new" : "gone") : "" },
+        h("td", {}, codeCell(c), st ? h("span", { class: "badge chg", style: "margin-left:6px" }, st) : null),
+        h("td", {}, h("span", { class: "small" }, [...(now.get(c) || before.get(c) || [])].sort().join(", "))),
+        h("td", {}, now.has(c) ? map.cell(c) : null));
+    }));
+  return h("div", { class: "fcard" + (list.length ? "" : " gone") },
+    h("div", { class: "head" },
+      h("span", { class: "sev warn" }), h("code", { class: "fpath", title: "field" }, path), h("code", {}, "FX-DATA-042"), h("b", {}, head),
+      h("span", { style: "flex:1" }),
+      h("span", {}, list.length ? plural(now.size + other, "code") + " missing" : "all found in this run"),
+      comparing && cmpList.length ? h("span", { class: "small" }, "was " + plural(before.size, "code")) : null),
+    h("div", { class: "body" },
+      h("div", { class: "small muted", style: "margin-top:4px" }, "The dataset filters on these codes, but no exported resource carries them. Map a source code onto one to deliver it."),
+      needBy, srcButtons,
+      pick ? h("div", { class: "small muted" }, plural(codes.length, "code") + " asked for by " + pick + ".") : null,
+      table,
+      other ? h("div", { class: "small muted", style: "margin-top:6px" }, other + " more codes not listed (written by an older FENIX that kept 50 codes per finding).") : null));
 }
 
 function overviewEl(exp, cmp) {
   const t = thresholds(), items = overview(exp, cmp);
   const head = h("div", { class: "small muted", style: "margin-bottom:6px" }, "Compared with " + when(cmp.time) + " (flagging ≥ " + Math.round(t.pct * 100) + "% and ≥ " + t.abs + " resources).");
   if (!items.length) return h("div", {}, head, h("span", { class: "badge ok" }, "No differences above the threshold"));
-  return h("div", { class: "chg-list" }, head, items.map(i => h("div", { class: "item", onclick: () => { state.selNode = i.path; renderTree(); renderDetail(); } },
+  return h("div", { class: "chg-list" }, head, items.map(i => h("div", { class: "item", onclick: () => { state.selNode = i.path.split(".")[0]; render(); } },
     h("span", { class: "sev " + sevName(i.sev) }),
     h("span", {}, i.label, i.state ? h("span", { class: "badge chg", style: "margin-left:6px" }, i.state) : null),
     h("span", { class: "muted small", style: "margin-left:auto" }, fmt(i.prev) + " → " + fmt(i.now) + " "), deltaEl(i.now, i.prev))));
@@ -1266,11 +1253,7 @@ body.addEventListener("dragover", e => { e.preventDefault(); body.classList.add(
 body.addEventListener("dragleave", () => body.classList.remove("dragging"));
 body.addEventListener("drop", e => { e.preventDefault(); body.classList.remove("dragging"); load(e.dataTransfer.files); });
 document.getElementById("refresh").addEventListener("click", () => fetchFindings(false));
-document.getElementById("tabOverview").addEventListener("click", () => { state.view = "overview"; renderOverview(); applyView(); });
-document.getElementById("tabDetails").addEventListener("click", () => { state.view = "details"; applyView(); });
-document.getElementById("ovFilter").addEventListener("input", renderOverview);
-document.getElementById("ovDataset").addEventListener("change", e => { state.ovDataset = e.target.value; renderOverview(); });
-document.getElementById("staleDays").addEventListener("input", e => { state.staleDays = Math.max(1, +e.target.value || 7); renderOverview(); });
+document.getElementById("staleDays").addEventListener("input", e => { state.staleDays = Math.max(1, +e.target.value || 7); renderLeft(); });
 document.getElementById("showIgnored").addEventListener("change", e => { state.showIgnored = e.target.checked; applyIgnore(); render(); });
 // back from the concept map editor (another tab, or the browser's back button): ask the server again
 window.addEventListener("focus", async () => { state.mapCache.clear(); state.defCache.clear(); state.answerCache.clear(); await loadIgnored(); applyIgnore(); render(); });

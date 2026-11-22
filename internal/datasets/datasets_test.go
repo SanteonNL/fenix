@@ -95,6 +95,22 @@ func TestCatalogResolvesTheRequirementsOfADataset(t *testing.T) {
 	}
 }
 
+// Newer IG builds ship the definitions bare (resourceType is the logical model's url), not as Binary.
+func TestIsDefinitionType(t *testing.T) {
+	for typ, want := range map[string]bool{
+		"Binary": true,
+		"https://ig.santeon.nl/sim-on-fhir/StructureDefinition/dataset-definition":          true,
+		"https://ig.santeon.nl/sim-on-fhir/StructureDefinition/data-requirement-definition": true,
+		"https://ig.santeon.nl/sim-on-fhir/StructureDefinition/deidentification-ruleset":    false,
+		"dataset-definition":  false,
+		"StructureDefinition": false,
+	} {
+		if got := IsDefinitionType(typ); got != want {
+			t.Errorf("IsDefinitionType(%q) = %v, want %v", typ, got, want)
+		}
+	}
+}
+
 func TestPresent(t *testing.T) {
 	var proc map[string]interface{}
 	_ = json.Unmarshal([]byte(`{

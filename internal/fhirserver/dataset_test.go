@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -186,5 +187,56 @@ func TestMissingDatasetCodesAreReported(t *testing.T) {
 	o := got[findings.CodeDataDatasetCode+" Observation.code.coding.code"]
 	if len(o.Values) != 1 || o.Values[0].Value != "http://loinc.org|38445-3" || !strings.Contains(o.Message, "k363-calprotectin-before-scopie") {
 		t.Errorf("Observation.code: %+v, want http://loinc.org|38445-3 missing, needed by k363", o)
+	}
+}
+
+// Two requirements filtering one param on different ValueSets: each missing code
+// is reported under the requirement whose ValueSet holds it, not under both.
+func TestMissingDatasetCodesPerRequirement(t *testing.T) {
+	ds := &datasets.Dataset{ID: "sb-ibd",
+		Filters:      map[string]map[string][]string{"Procedure": {"code:in": {"k1", "k2"}}},
+		FilterValues: map[string]map[string]map[string]string{"Procedure": {"code:in": {"k1": "{vs:scopie}", "k2": "{vs:operatie}"}}},
+	}
+	lookup := func(string, string) (string, string, bool) { return "code", "token", true }
+	expand := func(ref string) (conformance.Members, error) {
+		switch ref {
+		case "https://ig/ValueSet/scopie":
+			return conformance.Members{Pairs: map[string]bool{"nza|1": true, "nza|2": true}}, nil
+		case "https://ig/ValueSet/operatie":
+			return conformance.Members{Pairs: map[string]bool{"nza|2": true, "nza|3": true}}, nil
+		}
+		return conformance.Members{}, nil
+	}
+	fc := converter.NewFHIRConverter(nil, zerolog.Nop(), nil, nil)
+	col := findings.NewCollector()
+	fc.SetFindings(col)
+	s := &Server{converter: fc, log: zerolog.Nop()}
+	tr := newCodeTracker(ds, "Procedure", map[string]string{"code:in": "https://ig/ValueSet/scopie,https://ig/ValueSet/operatie"}, lookup, expand)
+	s.reportMissingDatasetCodes(ds, tr) // nothing observed: every code is missing
+
+	got := map[string][]string{}
+	for _, r := range col.Drain("run", "sim", "q", time.Time{}) {
+		for _, v := range r.Values {
+			got[r.Message] = append(got[r.Message], v.Value)
+		}
+		if r.Count != len(r.Values) {
+			t.Errorf("%s: count %d, want the number of codes %d", r.Message, r.Count, len(r.Values))
+		}
+	}
+	want := map[string]string{"(k1)": "nza|1 nza|2", "(k2)": "nza|2 nza|3"}
+	for suffix, codes := range want {
+		found := false
+		for msg, vals := range got {
+			if strings.HasSuffix(msg, suffix) {
+				found = true
+				sort.Strings(vals)
+				if strings.Join(vals, " ") != codes {
+					t.Errorf("%s: codes %v, want %s", msg, vals, codes)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no finding for requirement %s in %v", suffix, got)
+		}
 	}
 }

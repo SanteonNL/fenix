@@ -107,7 +107,7 @@ inputs:
   # /r4/ValueSet/$expand, /r4/ValueSet/$validate-code) and used by code:in / code:not-in.
   # use: what is also fed into conversion, as the folder inputs would be.
   packages:
-    - file: {source: sim-on-fhir, path: output/package.tgz}
+    - file: {source: sim-on-fhir, path: dist/santeon.sim-on-fhir-0.2.0-rc.2.tgz}
       use: [profiles, valueSets, observationDefinitions, datasets]   # datasets: $export of a dataset cohort Group warns about missing required elements
       dependencies: true                  # nictiz.nl.gbb, hl7.fhir.eu.base, ... from packages.fhir.org (served only)
       exclude: [hl7.fhir.r4.core, hl7.fhir.uv.xver-r5.r4]   # FHIR core (built in) and the 163 MB R5 cross-version package

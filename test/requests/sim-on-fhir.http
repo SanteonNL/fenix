@@ -12,10 +12,12 @@
 # Test data for the sb-ibd dataset (adults; the older rows 123/456/789/... are children):
 #   2001  DBC S2001: zorgtype 11, 0313|922, open since 2020-03-01      -> in the Group
 #         Verrichting V1 038853 (2021, in the IBD list), V3 190008 (not in the list)
+#                     V5, V8 local code COLO (2022, 2023, not mapped)
 #         Calprotectin 101 (2021, local code FCAL, not mapped), 103 (2017, LOINC)
 #                                                Vragenlijst Q1 (2024)
 #   2002  DBC S2002: zorgtype 21, 0318|601, 2019-06-01..2021-06-01      -> in the Group
 #         Verrichting V2 035121 (2020), V4 038853 (2017)
+#                     V6 local code ILEOCOLO (2023), V7 local code SIGMO (2022), not mapped
 #         Calprotectin 102 (2020), 108 (2022, no result), both local code FCAL, not mapped
 #                                                Vragenlijst Q2 (2017)
 #   2003  DBC S2003: other diagnosis 0313|100                           -> not in the Group
@@ -27,6 +29,13 @@
 # FX-DATA-042 "code filtered on (code) occurs in no exported resource" at Observation.code.coding.code
 # for k363-calprotectin-before-scopie. The dashboard offers to map a source code to 38445-3; mapping
 # FCAL -> 38445-3 brings 101, 102 and 108 back, and 108 (no result) then gives FX-DATA-040 for value[x].
+#
+# The same for procedures: V5..V8 carry local verrichting codes (COLO, ILEOCOLO, SIGMO, system
+# https://santeon.nl/verrichting) that are scopies but not NZa codes. They are not in the IBD list, so
+# the export leaves them out, and the findings get FX-DATA-022 "code is not in the bound valueset" at
+# Procedure.code.coding.code (the sb-ibd-procedure binding). The FX-DATA-042 card of Procedure.code
+# offers them as the source codes to map onto a missing NZa code (e.g. COLO -> 038853), and V3 (190008)
+# shows up there too: a real NZa code that is no scopie, to be left unmapped.
 
 @host = http://127.0.0.1:8080
 @base = {{host}}/r4
@@ -144,10 +153,10 @@ Content-Type: application/fhir+json
 
 {
   "resourceType": "Group",
-  "id": "sb-ibd-cohort",
+  "id": "sb-ibd",
   "type": "person",
   "actual": true,
-  "name": "sb-ibd Group",
+  "name": "sb-ibd",
   "modifierExtension": [
     {
       "url": "http://hl7.org/fhir/uv/bulkdata/StructureDefinition/member-filter",
@@ -170,11 +179,15 @@ Content-Type: application/fhir+json
 GET {{base}}/Group/{{sbIbdGroup.response.body.id}}
 Accept: application/fhir+json
 
-### $export with the generated sb-ibd parameters (FENIX takes them as query parameters,
-### not as a Parameters body). Result: no Observation (FCAL is not mapped, see the top) / Patient 2001, 2002 /
+### $export with the generated sb-ibd parameters (Parameters-sb-ibd-export of 0.2.0-rc.2; FENIX takes them
+### as query parameters, not as a Parameters body). Procedure has two _typeFilters, one per requirement:
+### k312-scopie asks for four scopie codes (code=), k363 for the IBD ValueSet (code:in=). They are
+### alternatives: a Procedure matching either one is exported, and each requirement gets its own
+### FX-DATA-042 for the codes it asks for that no Procedure carries.
+### Result: no Observation (FCAL is not mapped, see the top) / Patient 2001, 2002 /
 ### Procedure V1, V2 / QuestionnaireResponse Q1.
 # @name sbIbdExport
-POST {{base}}/Group/{{sbIbdGroup.response.body.id}}/$export?_type=Procedure%2CObservation%2CQuestionnaireResponse%2CPatient&_typeFilter=Procedure%3Fcode%3Ain%3Dhttps%3A%2F%2Fig.santeon.nl%2Fsim-on-fhir%2FValueSet%2Fibd-verrichting-codes-nza%26date%3Dge2018-01-01&_typeFilter=Observation%3Fcode%3Dhttp%3A%2F%2Floinc.org%7C38445-3%26date%3Dge2018-01-01&_typeFilter=QuestionnaireResponse%3Fquestionnaire%3Dhttp%3A%2F%2Fdecor.nictiz.nl%2Ffhir%2FQuestionnaire%2F2.16.840.1.113883.2.4.3.11.60.124.27.62--20250714064425%26authored%3Dge2018-01-01&_typeFilter=Patient%3Fgender%3Dmale%2Cfemale&_elements=Procedure.identifier%2CProcedure.code%2CProcedure.performed%5Bx%5D%2CProcedure.subject%2CObservation.identifier%2CObservation.code%2CObservation.value%5Bx%5D%2CObservation.effective%5Bx%5D%2CObservation.subject%2CQuestionnaireResponse.identifier%2CQuestionnaireResponse.questionnaire%2CQuestionnaireResponse.authored%2CQuestionnaireResponse.item%2CQuestionnaireResponse.subject%2CPatient.identifier%2CPatient.gender%2CPatient.birthDate
+POST {{base}}/Group/{{sbIbdGroup.response.body.id}}/$export?_type=Procedure%2CObservation%2CQuestionnaireResponse%2CPatient&_typeFilter=Procedure%3Fcode%3Durn%3Aoid%3A2.16.840.1.113883.2.4.3.27.15.5%7C034620%2Curn%3Aoid%3A2.16.840.1.113883.2.4.3.27.15.5%7C034686%2Curn%3Aoid%3A2.16.840.1.113883.2.4.3.27.15.5%7C034690%2Curn%3Aoid%3A2.16.840.1.113883.2.4.3.27.15.5%7C035582%26date%3Dge2018-01-01&_typeFilter=Procedure%3Fcode%3Ain%3Dhttps%3A%2F%2Fig.santeon.nl%2Fsim-on-fhir%2FValueSet%2Fibd-verrichting-codes-nza%26date%3Dge2018-01-01&_typeFilter=Observation%3Fcode%3Dhttp%3A%2F%2Floinc.org%7C38445-3%26date%3Dge2018-01-01&_typeFilter=QuestionnaireResponse%3Fquestionnaire%3Dhttp%3A%2F%2Fdecor.nictiz.nl%2Ffhir%2FQuestionnaire%2F2.16.840.1.113883.2.4.3.11.60.124.27.62--20250714064425%26authored%3Dge2018-01-01&_typeFilter=Patient%3Fgender%3Dmale%2Cfemale&_elements=Procedure.identifier%2CProcedure.code%2CProcedure.performed%5Bx%5D%2CProcedure.subject%2CObservation.identifier%2CObservation.code%2CObservation.value%5Bx%5D%2CObservation.effective%5Bx%5D%2CObservation.subject%2CQuestionnaireResponse.identifier%2CQuestionnaireResponse.questionnaire%2CQuestionnaireResponse.authored%2CQuestionnaireResponse.item%2CQuestionnaireResponse.subject%2CPatient.identifier%2CPatient.gender%2CPatient.birthDate
 Accept: application/fhir+json
 Prefer: respond-async
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,13 +82,15 @@ func TestParseElements(t *testing.T) {
 }
 
 func TestParseTypeFilters(t *testing.T) {
-	got, err := parseTypeFilters([]string{"Observation?status=final", "Patient?gender=male"})
+	// two filters for Procedure are alternatives: both are kept, in request order
+	got, err := parseTypeFilters([]string{"Observation?status=final", "Patient?gender=male", "Procedure?code=a|1", "Procedure?code:in=vs"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := map[string]map[string]string{
-		"Observation": {"status": "final"},
-		"Patient":     {"gender": "male"},
+	want := map[string][]map[string]string{
+		"Observation": {{"status": "final"}},
+		"Patient":     {{"gender": "male"}},
+		"Procedure":   {{"code": "a|1"}, {"code:in": "vs"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -172,11 +175,11 @@ func TestHandleExportFile_UnknownJob(t *testing.T) {
 func TestExportRequestFindingsKey(t *testing.T) {
 	a := exportRequest{
 		resourceTypes: []string{"Patient", "Observation"},
-		typeFilters:   map[string]map[string]string{"Observation": {"status": "final", "code": "x"}},
+		typeFilters:   map[string][]map[string]string{"Observation": {{"status": "final", "code": "x"}}},
 	}
 	b := exportRequest{
 		resourceTypes: []string{"Observation", "Patient"},
-		typeFilters:   map[string]map[string]string{"Observation": {"code": "x", "status": "final"}},
+		typeFilters:   map[string][]map[string]string{"Observation": {{"code": "x", "status": "final"}}},
 	}
 	if a.findingsKey("g1") != b.findingsKey("g1") {
 		t.Errorf("same request, different keys: %q vs %q", a.findingsKey("g1"), b.findingsKey("g1"))
@@ -188,8 +191,59 @@ func TestExportRequestFindingsKey(t *testing.T) {
 	if a.findingsKey("g1") == a.findingsKey("g2") {
 		t.Error("different groups must differ")
 	}
-	a.typeFilters["Observation"]["status"] = "amended"
+	a.typeFilters["Observation"][0]["status"] = "amended"
 	if a.findingsKey("g1") == b.findingsKey("g1") {
 		t.Error("a changed filter must change the key")
+	}
+
+	// alternatives in another order are the same export
+	c := exportRequest{resourceTypes: []string{"Procedure"}, typeFilters: map[string][]map[string]string{"Procedure": {{"code": "a|1"}, {"code:in": "vs"}}}}
+	d := exportRequest{resourceTypes: []string{"Procedure"}, typeFilters: map[string][]map[string]string{"Procedure": {{"code:in": "vs"}, {"code": "a|1"}}}}
+	if c.findingsKey("g1") != d.findingsKey("g1") {
+		t.Errorf("alternatives in another order: %q vs %q", c.findingsKey("g1"), d.findingsKey("g1"))
+	}
+	if !strings.Contains(c.findingsKey("g1"), "_typeFilter=Procedure?code:in=vs _typeFilter=Procedure?code=a|1") {
+		t.Errorf("both alternatives belong in the key: %q", c.findingsKey("g1"))
+	}
+}
+
+func TestSharedParams(t *testing.T) {
+	got := sharedParams([]map[string]string{
+		{"code": "a|1", "date": "ge2018-01-01"},
+		{"code:in": "vs", "date": "ge2018-01-01"},
+	})
+	if !reflect.DeepEqual(got, map[string]string{"date": "ge2018-01-01"}) {
+		t.Errorf("shared = %v, want only the date both filter on", got)
+	}
+	if got := sharedParams([]map[string]string{{"date": "ge2018"}, {"date": "ge2020"}}); len(got) != 0 {
+		t.Errorf("a param with different values is not shared: %v", got)
+	}
+	one := map[string]string{"code": "a|1"}
+	if got := sharedParams([]map[string]string{one}); !reflect.DeepEqual(got, one) {
+		t.Errorf("one filter is its own shared part: %v", got)
+	}
+	if sharedParams(nil) != nil {
+		t.Error("no filters: nil")
+	}
+}
+
+// A resource matching either filter is exported, once, in its original order.
+func TestAnyOfFilters(t *testing.T) {
+	lookup := func(string, string) (string, string, bool) { return "code", "token", true }
+	proc := func(id, code string) map[string]interface{} {
+		return map[string]interface{}{"resourceType": "Procedure", "id": id,
+			"code": map[string]interface{}{"coding": []interface{}{map[string]interface{}{"system": "nza", "code": code}}}}
+	}
+	in := []interface{}{proc("V1", "1"), proc("V2", "2"), proc("V3", "3"), proc("V4", "1")}
+	got := anyOfFilters("Procedure", []map[string]string{{"code": "nza|1"}, {"code": "nza|3"}}, in, lookup, filterDeps{})
+	var ids []string
+	for _, r := range got {
+		ids = append(ids, r.(map[string]interface{})["id"].(string))
+	}
+	if strings.Join(ids, ",") != "V1,V3,V4" {
+		t.Errorf("kept %v, want V1,V3,V4", ids)
+	}
+	if got := anyOfFilters("Procedure", []map[string]string{{"code": "nza|1"}}, in, lookup, filterDeps{}); len(got) != 4 {
+		t.Errorf("one filter: the search applied it already, nothing more to drop: %d", len(got))
 	}
 }

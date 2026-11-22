@@ -58,12 +58,12 @@ func chunk(ids []string, size int) [][]string {
 // exportTypeJob is one resource type's share of an export.
 type exportTypeJob struct {
 	resourceType   string
-	filters        map[string]string        // the type's _typeFilter params
+	filters        []map[string]string      // the type's _typeFilter alternatives: a resource matching any is exported
 	batches        [][]string               // patient ids, per batch
 	patientNumbers *patientnumbers.Registry // old -> active patient numbers; nil = none
 	elements       map[string][]string      // _elements for de-identification
 	dataset        *datasets.Dataset        // checked for missing required elements; nil = none
-	codes          *codeTracker             // collects the codes the dataset filters on that occur; nil = none
+	codes          []*codeTracker           // per filter, collect the codes the dataset filters on that occur
 	runID          string
 	queriesDir     string // where compiled queries go ("" = default location)
 	groupFile      string
@@ -145,7 +145,8 @@ func (s *Server) exportType(ctx context.Context, job exportTypeJob) (count, stat
 // exportBatchOf runs one batch: fetch the type's resources for these
 // patients, de-identify them, and serialize them to NDJSON.
 func (s *Server) exportBatchOf(ctx context.Context, job exportTypeJob, index int, patientIDs []string) batchOut {
-	resources, found, err := s.searchInGroup(ctx, job.resourceType, job.filters, searchOpts{
+	// one search on what the filters share, so every resource is converted (and its findings counted) once
+	resources, found, err := s.searchInGroup(ctx, job.resourceType, sharedParams(job.filters), searchOpts{
 		membersSQL: querycompiler.InList(patientIDs),
 		queryDir:   job.queriesDir,
 		groupFile:  job.groupFile,
@@ -159,8 +160,14 @@ func (s *Server) exportBatchOf(ctx context.Context, job exportTypeJob, index int
 		return batchOut{err: fmt.Errorf("resource type %q is not configured for source %q", job.resourceType, s.source), status: http.StatusBadRequest}
 	}
 
+	if len(job.filters) > 1 {
+		resources = anyOfFilters(job.resourceType, job.filters, resources, s.compiler.SearchParamField, s.filterDeps())
+	}
+
 	s.checkDatasetElements(job.dataset, job.resourceType, resources)
-	job.codes.observe(resources)
+	for _, t := range job.codes {
+		t.observe(resources)
+	}
 	resources = job.patientNumbers.UseActiveNumber(resources)
 
 	if s.deidentRuleset != nil {

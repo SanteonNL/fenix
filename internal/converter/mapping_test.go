@@ -161,6 +161,54 @@ func TestValueSetMembersNeedNoMapping(t *testing.T) {
 	}
 }
 
+// A binding valueset that only includes another valueset (sb-ibd-procedure-code includes
+// ibd-verrichting-codes-nza) has that one's members: a code outside it is a warning, as
+// for a valueset that lists its codes itself. It does not matter which file comes first,
+// nor whether the included valueset arrives in a later load.
+func TestValueSetIncludingAnotherValueSet(t *testing.T) {
+	const binding = "https://ig/ValueSet/sb-ibd-procedure-code"
+	const list = "https://ig/ValueSet/ibd-verrichting-codes-nza"
+	check := func(s *ConceptMapService, code string) []unmappedCode {
+		p := NewProfileService(zerolog.Nop())
+		p.pathToValueset["Procedure.code"] = binding
+		p.pathToStrength["Procedure.code"] = "required"
+		raw := map[string]any{"resourceType": "Procedure", "code": map[string]any{"coding": []any{map[string]any{"system": "x", "code": code}}}}
+		var got []unmappedCode
+		applyConceptMappings(raw, "Procedure", p, s, func(u unmappedCode) { got = append(got, u) })
+		return got
+	}
+	bindingJSON := `{"resourceType":"ValueSet","id":"sb-ibd-procedure-code","url":"` + binding + `","compose":{"include":[{"valueSet":["` + list + `"]}]}}`
+	listJSON := `{"resourceType":"ValueSet","id":"ibd-verrichting-codes-nza","url":"` + list + `","compose":{"include":[{"system":"nza","concept":[{"code":"038853"}]}]}}`
+
+	s := conceptMaps(t, nil)
+	dir := dirWith(t, "a-binding.json", bindingJSON)
+	if err := os.WriteFile(filepath.Join(dir, "b-list.json"), []byte(listJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LoadValueSetsDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(s, "190008"); len(got) != 1 || got[0].status != MapNoMap {
+		t.Errorf("code outside the included valueset: %+v, want one MapNoMap", got)
+	}
+	if got := check(s, "038853"); len(got) != 0 {
+		t.Errorf("a member of the included valueset is fine: %+v", got)
+	}
+
+	// the binding first, the list in a later load (a FHIR package after the repo's valuesets)
+	s2 := conceptMaps(t, nil)
+	if err := s2.LoadValueSetsDir(dirWith(t, "binding.json", bindingJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(s2, "190008"); len(got) != 0 {
+		t.Errorf("included valueset not loaded yet: its members are unknown, no warning: %+v", got)
+	}
+	s2.AddValueSetFiles([]string{filepath.Join(dirWith(t, "list.json", listJSON), "list.json")})
+	if got := check(s2, "190008"); len(got) != 1 {
+		t.Errorf("after loading the included valueset: %+v, want one warning", got)
+	}
+}
+
 // Without a concept map, a code outside the valueset of a required or extensible binding
 // is still a warning — but only when the valueset lists all its members, and not for a
 // preferred or example binding.

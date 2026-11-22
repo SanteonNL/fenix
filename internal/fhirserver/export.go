@@ -67,11 +67,12 @@ func (j *exportJob) removeSpool() {
 type exportRequest struct {
 	resourceTypes  []string
 	elementsByType map[string][]string
-	typeFilters    map[string]map[string]string
+	typeFilters    map[string][]map[string]string // per type its _typeFilter alternatives (any of them matches)
 	membersSQL     string
 	runID          string
 	queriesDir     string
 	groupFile      string
+	groupName      string            // the Group's name (its id when it has none): what the findings dashboard calls the run
 	dataset        *datasets.Dataset // the dataset the Group is the cohort of; nil = not checked (see SetDatasets)
 }
 
@@ -128,14 +129,20 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 	// Compiling is cheap (no query runs), so an unconfigured type or a bad
 	// filter is still answered with a 400 here instead of failing the job later.
 	for _, rt := range resourceTypes {
-		rendered, err := s.render(rt, typeFilters[rt], "")
-		if err != nil {
-			fhirError(w, fmt.Sprintf("resource type %q: %v", rt, err), http.StatusBadRequest)
-			return
+		filters := typeFilters[rt]
+		if len(filters) == 0 {
+			filters = []map[string]string{nil}
 		}
-		if len(rendered) == 0 {
-			fhirError(w, fmt.Sprintf("resource type %q is not configured for source %q", rt, s.source), http.StatusBadRequest)
-			return
+		for _, f := range filters {
+			rendered, err := s.render(rt, f, "")
+			if err != nil {
+				fhirError(w, fmt.Sprintf("resource type %q: %v", rt, err), http.StatusBadRequest)
+				return
+			}
+			if len(rendered) == 0 {
+				fhirError(w, fmt.Sprintf("resource type %q is not configured for source %q", rt, s.source), http.StatusBadRequest)
+				return
+			}
 		}
 	}
 
@@ -168,6 +175,7 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 		// hashing gap described above.
 		runID:     uuid.NewString(),
 		groupFile: groupQueryFileName(group),
+		groupName: groupDisplayName(group),
 		dataset:   s.datasetForGroup(groupID),
 	}
 
@@ -229,7 +237,7 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 // failed de-identification never leaves anything servable.
 func (s *Server) runExport(ctx context.Context, job *exportJob, req exportRequest) {
 	defer job.cancel()
-	defer s.flushFindings(job.id, req.findingsKey(job.groupID)) // also after a failed export: the findings still describe the data
+	defer s.flushFindings(job.id, req.findingsKey(job.groupID), req.groupName) // also after a failed export: the findings still describe the data
 	start := time.Now()
 	if s.exportGate != nil {
 		s.exportGate()
@@ -272,7 +280,13 @@ func (s *Server) runExport(ctx context.Context, job *exportJob, req exportReques
 		if decl, ok := req.elementsByType[resourceType]; ok {
 			elements = map[string][]string{resourceType: decl}
 		}
-		codes := s.datasetCodeTracker(req.dataset, resourceType, req.typeFilters[resourceType])
+		// one tracker per filter: each checks the codes of the requirements that filter on its params
+		var codes []*codeTracker
+		for _, f := range req.typeFilters[resourceType] {
+			if t := s.datasetCodeTracker(req.dataset, resourceType, f); t != nil {
+				codes = append(codes, t)
+			}
+		}
 		path := filepath.Join(job.spoolDir, resourceType+".ndjson")
 		n, status, err := s.exportType(ctx, exportTypeJob{
 			resourceType:   resourceType,
@@ -294,7 +308,9 @@ func (s *Server) runExport(ctx context.Context, job *exportJob, req exportReques
 			fail(status, fmt.Errorf("exporting %s: %w", resourceType, err))
 			return
 		}
-		s.reportMissingDatasetCodes(req.dataset, codes)
+		for _, t := range codes {
+			s.reportMissingDatasetCodes(req.dataset, t)
+		}
 		job.mu.Lock()
 		job.files[resourceType] = path
 		job.counts[resourceType] = n
@@ -325,6 +341,17 @@ func groupQueryFileName(group *fhir.Group) string {
 		return "Group.sql"
 	}
 	return "Group_" + slug + ".sql"
+}
+
+// groupDisplayName is the Group's name, or its id when it has none.
+func groupDisplayName(group *fhir.Group) string {
+	if group.Name != nil && strings.TrimSpace(*group.Name) != "" {
+		return strings.TrimSpace(*group.Name)
+	}
+	if group.Id != nil {
+		return *group.Id
+	}
+	return ""
 }
 
 // groupSlug is the Group's name made safe for a file or folder name: spaces
@@ -540,17 +567,20 @@ func parseElements(raw string) map[string][]string {
 // "Observation?status=final") — into a map keyed by resourceType, the exact
 // shape s.search expects as fhirParams. Reuses member-filter's own
 // "ResourceType?params" parser (group.go) since the syntax is identical.
-func parseTypeFilters(raw []string) (map[string]map[string]string, error) {
+//
+// Several filters for one type are alternatives: all are kept, in request
+// order, and a resource matching any of them is exported (see anyOfFilters).
+func parseTypeFilters(raw []string) (map[string][]map[string]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]map[string]string, len(raw))
+	out := make(map[string][]map[string]string, len(raw))
 	for _, filter := range raw {
 		resourceType, params, err := parseMemberFilter(filter)
 		if err != nil {
 			return nil, fmt.Errorf("%q: %w", filter, err)
 		}
-		out[resourceType] = params
+		out[resourceType] = append(out[resourceType], params)
 	}
 	return out, nil
 }
@@ -564,17 +594,15 @@ func (r exportRequest) findingsKey(groupID string) string {
 	var b strings.Builder
 	b.WriteString("Group/" + groupID + " $export _type=" + strings.Join(types, ","))
 	for _, t := range types {
-		if f := r.typeFilters[t]; len(f) > 0 {
-			keys := make([]string, 0, len(f))
-			for k := range f {
-				keys = append(keys, k)
+		filters := make([]string, 0, len(r.typeFilters[t]))
+		for _, f := range r.typeFilters[t] {
+			if len(f) > 0 {
+				filters = append(filters, typeFilterString(f))
 			}
-			sort.Strings(keys)
-			parts := make([]string, len(keys))
-			for i, k := range keys {
-				parts[i] = k + "=" + f[k]
-			}
-			b.WriteString(" _typeFilter=" + t + "?" + strings.Join(parts, "&"))
+		}
+		sort.Strings(filters) // alternatives: their order does not change the export
+		for _, f := range filters {
+			b.WriteString(" _typeFilter=" + t + "?" + f)
 		}
 		if e := r.elementsByType[t]; len(e) > 0 {
 			el := append([]string(nil), e...)

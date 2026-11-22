@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -63,6 +65,51 @@ func TestStoreSearchAndResolve(t *testing.T) {
 	}
 	if ok, _ := s.Add([]byte(`{"resourceType":"Patient","id":"p"}`), "p"); ok {
 		t.Fatal("non-conformance resources are not stored")
+	}
+}
+
+// A resource added from a package index is found like any other, and its file
+// is read only when it is needed: expanding it reads it, a wrapped one is unwrapped.
+func TestAddLazy(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "ValueSet-codes.json")
+	wrapped := filepath.Join(dir, "ValueSet-w.json")
+	if err := os.WriteFile(plain, []byte(vsCodes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wrapped, []byte(`{"valueSet":{"resourceType":"ValueSet","id":"w","url":"https://ex.org/ValueSet/w","compose":{"include":[{"system":"s","concept":[{"code":"x"}]}]}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(zerolog.Nop())
+	if ok, err := s.AddLazy(Head{ResourceType: "ValueSet", ID: "codes", URL: "https://ex.org/ValueSet/codes", Version: "1.0.0"}, plain, false); !ok || err != nil {
+		t.Fatalf("AddLazy = %v, %v", ok, err)
+	}
+	if ok, _ := s.AddLazy(Head{ResourceType: "ValueSet", ID: "w", URL: "https://ex.org/ValueSet/w"}, wrapped, true); !ok {
+		t.Fatal("wrapped ValueSet not added")
+	}
+	if ok, _ := s.AddLazy(Head{ResourceType: "Patient", ID: "p"}, "nowhere.json", false); ok {
+		t.Fatal("non-conformance resources are not stored")
+	}
+	e, ok := s.Resolve("ValueSet", "https://ex.org/ValueSet/codes")
+	if !ok || e.Raw != nil {
+		t.Fatalf("resolved %+v; nothing should have been read yet", e)
+	}
+	x, err := s.Expand("https://ex.org/ValueSet/codes")
+	if err != nil || len(x.Concepts) != 2 {
+		t.Fatalf("expand of a lazy entry: %+v, %v", x, err)
+	}
+	w, _ := s.Resolve("ValueSet", "https://ex.org/ValueSet/w")
+	raw, err := w.Content()
+	if err != nil || !strings.HasPrefix(string(raw), `{"resourceType":"ValueSet"`) {
+		t.Fatalf("wrapped content = %s, %v; want the inner ValueSet", raw, err)
+	}
+	gone, _ := s.AddLazy(Head{ResourceType: "CodeSystem", ID: "gone", URL: "https://ex.org/cs/gone"}, filepath.Join(dir, "missing.json"), false)
+	if !gone {
+		t.Fatal("added by its head, even before the file is read")
+	}
+	g, _ := s.Resolve("CodeSystem", "https://ex.org/cs/gone")
+	if _, err := g.Content(); err == nil {
+		t.Error("a missing file is an error when the content is asked for")
 	}
 }
 

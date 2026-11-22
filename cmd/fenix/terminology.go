@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/SanteonNL/fenix/internal/config"
@@ -89,14 +91,26 @@ func loadConformance(ctx context.Context, cfg *config.Config, repoRoot string, l
 func usePackage(pkg fhirpackage.Package, store *conformance.Store, profileSvc *converter.ProfileService,
 	conceptMapSvc *converter.ConceptMapService, obsDefs *converter.ObservationDefinitions, ds *datasets.Catalog, log *zerolog.Logger,
 ) *converter.ObservationDefinitions {
-	byType, err := pkg.Resources()
+	// The package's index (kept in the cache after the first start) says what each
+	// file holds: the store is built from it and reads a file only when it is
+	// asked for, so a start does not open the thousands of files of the dependencies.
+	idx, err := pkg.Index()
 	if err != nil {
 		log.Error().Err(err).Str("package", pkg.Name).Msg("Failed to read FHIR package")
 		return obsDefs
 	}
+	byType, _ := pkg.Resources() // from the same index
 	served := 0
-	for _, files := range byType {
-		served += store.AddFiles(files)
+	for _, e := range idx {
+		ok, err := store.AddLazy(conformance.Head{ResourceType: e.ResourceType, ID: e.ID, URL: e.URL, Version: e.Version,
+			Name: e.Name, Status: e.Status}, filepath.Join(pkg.Dir, e.File), e.Wrapped)
+		if err != nil {
+			log.Warn().Err(err).Msg("Skipping conformance resource")
+			continue
+		}
+		if ok {
+			served++
+		}
 	}
 	ev := log.Info().Str("package", pkg.Name+"#"+pkg.Version).Bool("dependency", pkg.Dependency).Int("served", served)
 	for _, use := range pkg.Use {
@@ -121,7 +135,15 @@ func usePackage(pkg fhirpackage.Package, store *conformance.Store, profileSvc *c
 			}
 			ev = ev.Int("observationDefinitions", obsDefs.AddFiles(byType["ObservationDefinition"]))
 		case "datasets":
-			n, err := ds.AddFiles(byType["Binary"])
+			// Binary resources wrapping a definition, or the definitions themselves (newer IG builds)
+			var files []string
+			for t, fs := range byType {
+				if datasets.IsDefinitionType(t) {
+					files = append(files, fs...)
+				}
+			}
+			sort.Strings(files)
+			n, err := ds.AddFiles(files)
 			if err != nil {
 				log.Warn().Err(err).Str("package", pkg.Name).Msg("Skipping unreadable dataset definitions")
 			}

@@ -71,6 +71,68 @@ func TestLoadFromFileAndResources(t *testing.T) {
 	}
 }
 
+// A cached package keeps its index next to it: the next start reads that one file,
+// not the package's resource files. A folder outside the cache gets no index file.
+func TestIndexIsKeptForACachedPackage(t *testing.T) {
+	dir := t.TempDir()
+	tgz := filepath.Join(dir, "package.tgz")
+	if err := os.WriteFile(tgz, igPackage(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLoader(filepath.Join(dir, "cache"), zerolog.Nop())
+	pkgs, err := l.Load(context.Background(), []Ref{{File: tgz}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := pkgs[0]
+	if !p.Cached {
+		t.Fatal("a package extracted into the cache is Cached")
+	}
+	idx, err := p.Index()
+	if err != nil || len(idx) != 2 {
+		t.Fatalf("index = %+v, %v; want the ValueSet and the StructureDefinition", idx, err)
+	}
+	if idx[0].File != "StructureDefinition-p.json" || idx[0].URL != "https://ex.org/StructureDefinition/p" || idx[1].ResourceType != "ValueSet" || idx[1].ID != "a" {
+		t.Errorf("index entries: %+v", idx)
+	}
+	kept := filepath.Join(filepath.Dir(p.Dir), indexFile)
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("index not kept: %v", err)
+	}
+
+	// the kept index is used: a resource file that is gone does not change it
+	if err := os.Remove(filepath.Join(p.Dir, "ValueSet-a.json")); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := p.Index()
+	if len(again) != 2 {
+		t.Errorf("second Index read the files again instead of the kept index: %+v", again)
+	}
+
+	// an older index format is rebuilt
+	if err := os.WriteFile(kept, []byte(`{"version":0,"entries":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt, _ := p.Index(); len(rebuilt) != 1 {
+		t.Errorf("index of an old version must be rebuilt from the files: %+v", rebuilt)
+	}
+
+	// a plain folder (not the cache) is indexed, but nothing is written into it
+	plain := Package{Dir: filepath.Join(dir, "plain")}
+	if err := os.MkdirAll(plain.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(plain.Dir, "CodeSystem-c.json"), []byte(`{"resourceType":"CodeSystem","id":"c","url":"u"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(plain.Dir, "ValueSet-w.json"), []byte(`{"valueSet":{"resourceType":"ValueSet","id":"w","url":"w"}}`), 0o644)
+	pi, _ := plain.Index()
+	if len(pi) != 2 || !pi[1].Wrapped || pi[1].ResourceType != "ValueSet" {
+		t.Errorf("plain folder index: %+v", pi)
+	}
+	if _, err := os.Stat(filepath.Join(dir, indexFile)); err == nil {
+		t.Error("an index was written outside the cache")
+	}
+}
+
 func TestLoadFromRegistryWithDependencies(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

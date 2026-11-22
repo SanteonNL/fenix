@@ -192,7 +192,11 @@ type containsItem struct {
 
 func (s *Store) expandLocal(e *Entry, visiting map[string]bool) ([]Concept, error) {
 	var vs valueSetDoc
-	if err := json.Unmarshal(e.Raw, &vs); err != nil {
+	raw, err := e.Content()
+	if err != nil {
+		return nil, fmt.Errorf("ValueSet %s: %w", e.URL, err)
+	}
+	if err := json.Unmarshal(raw, &vs); err != nil {
 		return nil, fmt.Errorf("ValueSet %s: %w", e.URL, err)
 	}
 	if vs.Compose == nil {
@@ -307,7 +311,11 @@ func (s *Store) wholeCodeSystem(owner *Entry, system, version string) ([]Concept
 		Content string              `json:"content"`
 		Concept []codeSystemConcept `json:"concept"`
 	}
-	if err := json.Unmarshal(cs.Raw, &doc); err != nil {
+	raw, err := cs.Content()
+	if err != nil {
+		return nil, fmt.Errorf("CodeSystem %s: %w", system, err)
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("CodeSystem %s: %w", system, err)
 	}
 	if doc.Content != "complete" {

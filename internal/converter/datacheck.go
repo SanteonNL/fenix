@@ -27,10 +27,20 @@ func (fc *FHIRConverter) Findings() *findings.Collector { return fc.findings }
 // findings-<runID>.jsonl and clears the collector. It returns "" when there was
 // nothing to write or reporting is off.
 func (fc *FHIRConverter) FlushFindings(dir, runID, source, query string) (string, error) {
+	return fc.FlushFindingsAs(dir, runID, source, query, "")
+}
+
+// FlushFindingsAs is FlushFindings with every record stamped with dataset: the
+// name the findings dashboard shows the run under (the name of an exported Group).
+func (fc *FHIRConverter) FlushFindingsAs(dir, runID, source, query, dataset string) (string, error) {
 	if fc.findings == nil || fc.findings.Empty() {
 		return "", nil
 	}
-	path, err := findings.WriteJSONL(dir, runID, fc.findings.Drain(runID, source, query, time.Now().UTC()))
+	records := fc.findings.Drain(runID, source, query, time.Now().UTC())
+	for i := range records {
+		records[i].Dataset = dataset
+	}
+	path, err := findings.WriteJSONL(dir, runID, records)
 	if err != nil {
 		return "", err
 	}

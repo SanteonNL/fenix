@@ -1,0 +1,23 @@
+{
+  "id": "sb-ibd-procedure-code-map",
+  "title": "Map to sb-ibd-procedure-code",
+  "status": "draft",
+  "targetCanonical": "https://ig.santeon.nl/sim-on-fhir/ValueSet/sb-ibd-procedure-code",
+  "group": [
+    {
+      "target": "urn:oid:2.16.840.1.113883.2.4.3.27.15.5",
+      "element": [
+        {
+          "code": "190008",
+          "target": [
+            {
+              "code": "034738",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resourceType": "ConceptMap"
+}

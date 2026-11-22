@@ -6,7 +6,18 @@
   "group": [
     {
       "target": "http://loinc.org",
-      "element": []
+      "element": [
+        {
+          "code": "FCAL",
+          "target": [
+            {
+              "code": "38445-3",
+              "display": "Calprotectin [Mass/volume] in Stool",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
     }
   ],
   "resourceType": "ConceptMap"

@@ -47,8 +47,59 @@ type Entry struct {
 	Version      string
 	Name         string
 	Status       string
-	Origin       string // where it was loaded from (file path), for logging
-	Raw          json.RawMessage
+	Origin       string          // where it was loaded from (file path), for logging
+	Raw          json.RawMessage // the resource; nil for an entry added by AddLazy until Content has read it
+
+	wrapped bool      // AddLazy: the file wraps the resource as {"valueSet": {...}}
+	once    sync.Once // reads the file of an AddLazy entry once
+	readErr error
+}
+
+// Content returns the resource. An entry added by AddLazy reads its file the
+// first time, so a store of thousands of package resources is built from their
+// index alone and only reads what is asked for.
+func (e *Entry) Content() (json.RawMessage, error) {
+	e.once.Do(func() {
+		if e.Raw != nil {
+			return
+		}
+		data, err := os.ReadFile(e.Origin)
+		if err != nil {
+			e.readErr = err
+			return
+		}
+		if e.wrapped {
+			var w struct {
+				ValueSet json.RawMessage `json:"valueSet"`
+			}
+			if err := json.Unmarshal(data, &w); err != nil {
+				e.readErr = fmt.Errorf("%s: %w", e.Origin, err)
+				return
+			}
+			data = w.ValueSet
+		}
+		e.Raw = data
+	})
+	return e.Raw, e.readErr
+}
+
+// Head is what the store indexes a resource by.
+type Head struct {
+	ResourceType, ID, URL, Version, Name, Status string
+}
+
+// AddLazy stores a resource by its head, as a package index lists it (see
+// fhirpackage.Package.Index), without reading it: its file is read when it is
+// first asked for (Entry.Content). wrapped says the file holds {"valueSet": {...}}.
+func (s *Store) AddLazy(h Head, path string, wrapped bool) (bool, error) {
+	if !canonicalTypes[h.ResourceType] {
+		return false, nil
+	}
+	if h.ID == "" && h.URL == "" {
+		return false, fmt.Errorf("%s: %s has neither id nor url", path, h.ResourceType)
+	}
+	return s.addEntry(&Entry{ResourceType: h.ResourceType, ID: h.ID, URL: h.URL, Version: h.Version,
+		Name: h.Name, Status: h.Status, Origin: path, wrapped: wrapped}), nil
 }
 
 // Store is an in-memory index of conformance resources.
@@ -93,12 +144,16 @@ func (s *Store) Add(raw []byte, origin string) (ok bool, err error) {
 	}
 	e := &Entry{ResourceType: head.ResourceType, ID: head.ID, URL: head.URL, Version: head.Version,
 		Name: head.Name, Status: head.Status, Origin: origin, Raw: append(json.RawMessage(nil), raw...)}
+	return s.addEntry(e), nil
+}
 
+// addEntry indexes e by id and canonical url; false when it is a duplicate.
+func (s *Store) addEntry(e *Entry) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, prev := range s.byURL[e.ResourceType][e.URL] {
 		if e.URL != "" && prev.Version == e.Version {
-			return false, nil // the same canonical resource again, e.g. from a folder and a package
+			return false // the same canonical resource again, e.g. from a folder and a package
 		}
 	}
 	if e.ID != "" {
@@ -111,9 +166,9 @@ func (s *Store) Add(raw []byte, origin string) (ok bool, err error) {
 			// Ids are only unique per server, not across packages: the first keeps the id
 			// (read by id), but this one stays reachable by its canonical url.
 			s.log.Debug().Str("resourceType", e.ResourceType).Str("id", e.ID).Str("kept", prev.Origin).
-				Str("alsoByUrl", origin).Msg("Conformance resource id used twice; the first is read by id")
+				Str("alsoByUrl", e.Origin).Msg("Conformance resource id used twice; the first is read by id")
 			if e.URL == "" {
-				return false, nil
+				return false
 			}
 		} else {
 			ids[e.ID] = e
@@ -127,7 +182,7 @@ func (s *Store) Add(raw []byte, origin string) (ok bool, err error) {
 		}
 		urls[e.URL] = append(urls[e.URL], e)
 	}
-	return true, nil
+	return true
 }
 
 // AddFile stores the resource in one JSON file.

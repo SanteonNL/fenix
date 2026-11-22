@@ -13,12 +13,69 @@ import (
 // codeFilter is one param of an export's _typeFilter that a data requirement
 // of the dataset filters on, with every code it asks for.
 type codeFilter struct {
-	param    string   // as in the _typeFilter: "code", "code:in", "questionnaire"
-	field    string   // the resource element the param searches, e.g. "code"
-	refParam bool     // reference/canonical param: compared as text, not as a coding
-	coded    bool     // the codes are system|code pairs of a CodeableConcept (a plain code field like gender is not)
-	want     []string // "system|code", "code", or a reference/canonical url
-	by       []string // the requirements that filter on it
+	param    string              // as in the _typeFilter: "code", "code:in", "questionnaire"
+	field    string              // the resource element the param searches, e.g. "code"
+	refParam bool                // reference/canonical param: compared as text, not as a coding
+	coded    bool                // the codes are system|code pairs of a CodeableConcept (a plain code field like gender is not)
+	want     []string            // "system|code", "code", or a reference/canonical url
+	by       []string            // the requirements that filter on it
+	wantBy   map[string][]string // per wanted code, the requirements that ask for it (a subset of by)
+}
+
+// requirementsPerCode says, per wanted code, which requirements ask for it.
+// Requirements that filter on the same placeholder ask for the same codes;
+// when they differ, each placeholder is traced into the resolved _typeFilter
+// value (see placeholderCodes). A code that cannot be traced is put on every
+// requirement whose codes are unknown.
+func requirementsPerCode(f codeFilter, placeholders map[string]string, resolved string, isIn bool, expand valueSetMembersFunc) map[string][]string {
+	distinct := map[string]bool{}
+	for _, by := range f.by {
+		distinct[placeholders[by]] = true
+	}
+	out := make(map[string][]string, len(f.want))
+	if len(distinct) <= 1 {
+		for _, w := range f.want {
+			out[w] = f.by
+		}
+		return out
+	}
+	sets := map[string]map[string]bool{}
+	for ph := range distinct {
+		sets[ph] = placeholderCodes(ph, resolved, isIn, expand)
+	}
+	for _, w := range f.want {
+		for _, by := range f.by {
+			if s := sets[placeholders[by]]; s == nil || s[w] {
+				out[w] = append(out[w], by)
+			}
+		}
+	}
+	return out
+}
+
+// placeholderCodes are the codes one requirement's filter value stands for: the
+// members of its {vs:<id>} ValueSet (found among the resolved ValueSet urls), or
+// its codes when it is no placeholder at all; nil when that cannot be told
+// (an {od:...} placeholder only the IG resolves).
+func placeholderCodes(ph, resolved string, isIn bool, expand valueSetMembersFunc) map[string]bool {
+	if !strings.Contains(ph, "{") {
+		set := map[string]bool{}
+		for _, c := range splitUnescaped(ph, ',') {
+			set[c] = true
+		}
+		return set
+	}
+	id, ok := strings.CutPrefix(ph, "{vs:")
+	if !ok || !isIn {
+		return nil
+	}
+	id = strings.TrimSuffix(id, "}")
+	for _, url := range splitUnescaped(resolved, ',') {
+		if strings.HasSuffix(strings.Split(url, "|")[0], "/ValueSet/"+id) {
+			return valueSetMembers(url, expand).Pairs
+		}
+	}
+	return nil
 }
 
 // codeTracker collects, over every batch of one exported type, which of the
@@ -92,6 +149,7 @@ func newCodeTracker(ds *datasets.Dataset, resourceType string, typeFilter map[st
 			}
 		}
 		if len(f.want) > 0 {
+			f.wantBy = requirementsPerCode(f, ds.FilterValues[resourceType][param], typeFilter[param], modifier == "in", expand)
 			t.filters = append(t.filters, f)
 		}
 	}
@@ -150,7 +208,8 @@ func (t *codeTracker) observe(resources []interface{}) {
 
 // reportMissingDatasetCodes reports, once the type is exported, every code
 // the dataset filters on that no exported resource carried: one finding per
-// filter, the missing codes as its values.
+// filter and requirement, the missing codes that requirement asks for as its
+// values (all of them: a list of codes, not a count of resources).
 func (s *Server) reportMissingDatasetCodes(ds *datasets.Dataset, t *codeTracker) {
 	c := s.converter.Findings()
 	if t == nil || c == nil {
@@ -165,11 +224,18 @@ func (s *Server) reportMissingDatasetCodes(ds *datasets.Dataset, t *codeTracker)
 			// dashboard can offer the concept map that would deliver the missing code
 			path += ".coding.code"
 		}
-		msg := datasetMessage(ds, f.by, "code filtered on ("+f.param+") occurs in no exported resource, needed")
+		missing := map[string][]string{} // requirement -> the codes it asks for that no resource carried
 		for _, want := range f.want {
-			if !t.seen[i][want] {
-				c.Add(findings.Warning, findings.CodeDataDatasetCode, t.resourceType, "", path, msg, "", want)
+			if t.seen[i][want] {
+				continue
 			}
+			for _, by := range f.wantBy[want] {
+				missing[by] = append(missing[by], want)
+			}
+		}
+		for _, by := range f.by {
+			msg := datasetMessage(ds, []string{by}, "code filtered on ("+f.param+") occurs in no exported resource, needed")
+			c.AddValues(findings.Warning, findings.CodeDataDatasetCode, t.resourceType, path, msg, missing[by])
 		}
 	}
 }

@@ -29,6 +29,17 @@ const (
 	requirementModel = "data-requirement-definition"
 )
 
+// IsDefinitionType reports whether a package resource of this resourceType can
+// hold a definition: a Binary wrapping one, or the logical-model instance itself
+// (".../StructureDefinition/dataset-definition"), as newer IG builds ship them.
+func IsDefinitionType(resourceType string) bool {
+	if resourceType == "Binary" {
+		return true
+	}
+	model := resourceType[strings.LastIndex(resourceType, "/")+1:]
+	return strings.Contains(resourceType, "/") && (model == datasetModel || model == requirementModel)
+}
+
 // GroupSuffix is what the IG appends to a dataset id to name its cohort Group
 // (sb-ibd -> Group/sb-ibd-cohort).
 const GroupSuffix = "-cohort"
@@ -67,6 +78,12 @@ type Dataset struct {
 	// are the IG's placeholders ({od:...}, {vs:...}); the resolved ones are in
 	// the export's _typeFilter. The dataset's own include counts as "dataset <id>".
 	Filters map[string]map[string][]string
+
+	// FilterValues maps resource type -> search param -> requirement id (as in
+	// Filters) -> the value that requirement filters on, still the IG's
+	// placeholder ("{vs:ibd-verrichting-codes-nza}"), so codes found in the
+	// resolved _typeFilter can be traced back to the requirements that ask for them.
+	FilterValues map[string]map[string]map[string]string
 
 	// Missing lists requirement ids the dataset names but the package does not hold.
 	Missing []string
@@ -187,7 +204,7 @@ func (c *Catalog) Get(id string) (*Dataset, bool) {
 	if !ok {
 		return nil, false
 	}
-	ds := &Dataset{ID: def.ID, Title: def.Title, Version: def.Version, Elements: map[string]map[string][]string{}, Filters: map[string]map[string][]string{}}
+	ds := &Dataset{ID: def.ID, Title: def.Title, Version: def.Version, Elements: map[string]map[string][]string{}, Filters: map[string]map[string][]string{}, FilterValues: map[string]map[string]map[string]string{}}
 	add := func(crit []criterion, by string) {
 		for _, cr := range crit {
 			if cr.Resource == "" {
@@ -207,9 +224,21 @@ func (c *Catalog) Get(id string) (*Dataset, bool) {
 				ds.Filters[cr.Resource] = map[string][]string{}
 			}
 			for _, p := range cr.Param {
-				if p.Name != "" && !contains(ds.Filters[cr.Resource][p.Name], by) {
+				if p.Name == "" {
+					continue
+				}
+				if !contains(ds.Filters[cr.Resource][p.Name], by) {
 					ds.Filters[cr.Resource][p.Name] = append(ds.Filters[cr.Resource][p.Name], by)
 				}
+				fv := ds.FilterValues[cr.Resource]
+				if fv == nil {
+					fv = map[string]map[string]string{}
+					ds.FilterValues[cr.Resource] = fv
+				}
+				if fv[p.Name] == nil {
+					fv[p.Name] = map[string]string{}
+				}
+				fv[p.Name][by] = p.Value
 			}
 		}
 	}

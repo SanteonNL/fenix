@@ -3,3 +3,7 @@ V1;2001;urn:oid:2.16.840.1.113883.2.4.3.27.15.5;038853;Coloscopie;2021-04-12;S20
 V2;2002;urn:oid:2.16.840.1.113883.2.4.3.27.15.5;035121;Sigmoïdoscopie;2020-02-03;S2002
 V3;2001;urn:oid:2.16.840.1.113883.2.4.3.27.15.5;190008;Niet in de IBD-codelijst;2021-04-12;S2001
 V4;2002;urn:oid:2.16.840.1.113883.2.4.3.27.15.5;038853;Coloscopie;2017-05-05;S2002
+V5;2001;https://santeon.nl/verrichting;COLO;Coloscopie (lokale verrichtingcode, niet gemapt);2022-06-14;S2001
+V6;2002;https://santeon.nl/verrichting;ILEOCOLO;Ileocoloscopie (lokale verrichtingcode, niet gemapt);2023-01-20;S2002
+V7;2002;https://santeon.nl/verrichting;SIGMO;Sigmoïdoscopie (lokale verrichtingcode, niet gemapt);2022-02-01;S2002
+V8;2001;https://santeon.nl/verrichting;COLO;Coloscopie (lokale verrichtingcode, niet gemapt);2023-03-10;S2001

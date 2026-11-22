@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SanteonNL/fenix/internal/querycompiler"
 	"github.com/SanteonNL/fenix/internal/models/fhir"
+	"github.com/SanteonNL/fenix/internal/querycompiler"
 	"github.com/rs/zerolog"
 )
 

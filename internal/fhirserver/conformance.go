@@ -122,7 +122,12 @@ func (s *Server) handleConformance(w http.ResponseWriter, r *http.Request, resou
 			fhirError(w, fmt.Sprintf("%s/%s not found", resourceType, rest[0]), http.StatusNotFound)
 			return
 		}
-		writeFHIR(w, http.StatusOK, e.Raw)
+		raw, err := e.Content()
+		if err != nil {
+			fhirError(w, fmt.Sprintf("%s/%s: %v", resourceType, rest[0], err), http.StatusInternalServerError)
+			return
+		}
+		writeFHIR(w, http.StatusOK, raw)
 	case len(rest) == 2 && strings.HasPrefix(rest[1], "$"):
 		s.conformanceOperation(w, resourceType, rest[1], rest[0], params)
 	default:
@@ -155,9 +160,14 @@ func (s *Server) conformanceSearch(w http.ResponseWriter, r *http.Request, resou
 		}
 		found = found[offset:end]
 	}
-	entries := make([]map[string]any, len(found))
-	for i, e := range found {
-		entries[i] = map[string]any{"fullUrl": resourceType + "/" + e.ID, "resource": e.Raw}
+	entries := make([]map[string]any, 0, len(found))
+	for _, e := range found {
+		raw, err := e.Content()
+		if err != nil {
+			s.log.Warn().Err(err).Str("file", e.Origin).Msg("Skipping unreadable conformance resource")
+			continue
+		}
+		entries = append(entries, map[string]any{"fullUrl": resourceType + "/" + e.ID, "resource": raw})
 	}
 	bundle := map[string]any{"resourceType": "Bundle", "type": "searchset", "total": total, "entry": entries}
 	if count > 0 {
@@ -224,7 +234,9 @@ func (s *Server) valueSetExpand(w http.ResponseWriter, ref string, params map[st
 
 	vs := map[string]any{}
 	if x.Entry != nil {
-		_ = json.Unmarshal(x.Entry.Raw, &vs)
+		if raw, err := x.Entry.Content(); err == nil {
+			_ = json.Unmarshal(raw, &vs)
+		}
 	} else {
 		vs["resourceType"], vs["url"], vs["status"] = "ValueSet", x.URL, "active"
 		if x.Version != "" {

@@ -120,7 +120,7 @@ func (s *Server) FlushFindingsEvery(every time.Duration) {
 	runID := "serve-" + time.Now().Format("20060102_150405")
 	go func() {
 		for range time.Tick(every) {
-			s.flushFindings(runID, SearchesQuery)
+			s.flushFindings(runID, SearchesQuery, "")
 		}
 	}()
 }
@@ -128,12 +128,13 @@ func (s *Server) FlushFindingsEvery(every time.Duration) {
 // SearchesQuery names the findings of plain searches on the API server.
 const SearchesQuery = "API server (searches)"
 
-// flushFindings writes the collected findings under the given run id.
-func (s *Server) flushFindings(runID, query string) {
+// flushFindings writes the collected findings under the given run id; dataset
+// is the name the dashboard shows the run under ("" = derived from the query).
+func (s *Server) flushFindings(runID, query, dataset string) {
 	if s.findingsDir == "" {
 		return
 	}
-	if _, err := s.converter.FlushFindings(s.findingsDir, runID, s.source, query); err != nil {
+	if _, err := s.converter.FlushFindingsAs(s.findingsDir, runID, s.source, query, dataset); err != nil {
 		s.log.Warn().Err(err).Str("jobId", runID).Msg("Failed to write data findings")
 	}
 }
