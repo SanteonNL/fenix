@@ -1,6 +1,6 @@
 ---
-status: Voorgesteld
-datum: 2026-11-27
+status: Goedgekeurd
+datum: 2026-12-01
 betrokken: DE
 ---
 

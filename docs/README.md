@@ -58,7 +58,7 @@ docs/
 1. **De code zegt wat een resource nodig heeft. De pagina zegt wie hem nodig heeft en waarom hij bestaat.**
 2. **Eén resource, één vaste naam: de bestandsnaam van zijn pagina.** Gebruik kleine letters, koppeltekens en de naam waaronder collega's de resource kennen, zoals `staging-database.md`. Zet de echte naam, zoals die in de config of op de server staat, op de pagina zelf.
 3. **Noem je een resource of applicatie, link dan naar zijn pagina.** Zo vindt grep op de naam ook elke pagina die ernaar verwijst.
-4. **Onder "Wie of wat hangt van deze resource af?" staan applicaties en resources, geen functies of scripts.** Zet bij elke regel waar hij op leunt, in gewone woorden: de naam, een tabelnaam zoals `pja_journeys`, een configveld. Welke code ergens op leunt, vraag je per PR aan een AI-assistent.
+4. **Onder "Wie of wat hangt van deze resource af?" staan applicaties en resources, geen functies of scripts.** Zet bij elke regel waar hij op leunt, in gewone woorden: de naam, een tabelnaam zoals `luscii_patients`, een configveld. Welke code ergens op leunt, vraag je per PR aan een AI-assistent.
 5. **Wat buiten de repo staat, moet in de docs staan.** Een AI-assistent kan een pipeline of rapport buiten de repo niet zien. Maak of wijzig je zoiets, doe daarna een kleine docs-PR. Neem die stap op in het ticket.
 6. **Docs in dezelfde PR als de code.** Verandert er iets aan wie op een resource leunt, of aan een businessregel? Pas de pagina aan in dezelfde PR. Loop daarvoor de [checklist](#checklist-voor-je-pr) hieronder na. Een AI-assistent kan de wijziging voorbereiden; jij controleert hem.
 7. **Schrijf als je het aanraakt.** Geen inhaalslag. Een korte pagina is beter dan geen pagina.
