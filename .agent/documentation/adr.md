@@ -32,4 +32,6 @@ The context, the reasons, the alternatives and the trade-offs come from people. 
 | Overwogen alternatieven | Write down what the user tells you. You may ask about an alternative you see, as a question. | Present your own alternatives as considered |
 | Gevolgen                | Name facts that follow from the code, and mark them as such. Ask the user for the rest. | Invent trade-offs     |
 
-If the user does not know an answer, leave `{invullen: <the question>}` and list it at the end.
+You ask the questions; the user does not fill in the ADR. Ask about every section that comes from people in the conversation, before you save the ADR. Never save a section as `{invullen}` without asking about it first.
+
+Only if the user does not know an answer yet, leave `{invullen: <the question>}`. Every later `/adr`, `/docs-bijwerken` or `/pr-check` on the branch asks that question again in the conversation, and writes the answer into the ADR.

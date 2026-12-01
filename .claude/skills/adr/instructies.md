@@ -17,4 +17,4 @@ First read `.agent/documentation/adr.md` (when an ADR is needed, and what you ma
 5. **Write in the user's words.** Shorten and clarify, following `.agent/documentation/writing-style.md`, but do not add content.
 6. **Save the ADR** as `docs/adr/<today as YYYY-MM-DD>-<short-name>.md`, with status `Voorgesteld`.
 7. **Link it from the pages.** On every page under "Raakt", replace the content of "Waarom niet anders?" with a link to the ADR. Is there reasoning on the page that is not yet in the ADR? Move it into the ADR first, and show the user.
-8. **Finish** with a list of the remaining `{invullen}` placeholders.
+8. **Finish** with a list of the questions the user could not answer yet. They stay in the ADR as `{invullen}`, and a later `/adr`, `/docs-bijwerken` or `/pr-check` asks them again. Never ask the user to fill in the ADR themselves.

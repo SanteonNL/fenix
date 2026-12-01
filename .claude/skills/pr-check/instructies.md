@@ -23,7 +23,7 @@ Controleer alle wijzigingen op deze branch ten opzichte van `origin/main`, inclu
    - Een architectuurkeuze zonder ADR (zie `.agent/documentation/adr.md`)? Zet bij "Te doen": "ADR schrijven met `/adr`".
    - Een ADR in deze PR met status "Voorgesteld"? Zet bij "Te doen": "Is het team akkoord? Zet de ADR dan op Geaccepteerd."
    - Staan er nog regels in het beslissingenlog `.beslissingen/<branch>.md`? Zet ze bij "Vragen": ze zijn na stap 0 nog niet verwerkt.
-   - Staat er nog een `{invullen}` op een pagina die deze PR verandert? Zet hem bij "Vragen".
+   - Staat er nog een `{invullen}` op een pagina of ADR die deze PR verandert? Dan kon de developer die vraag in stap 0 nog niet beantwoorden. Zet hem bij "Vragen".
    - **Stille aannames:** gaat code ervan uit dat een lijst, naamconventie of set resources vast is, en maakt deze PR dat onwaar? Bijvoorbeeld code die alleen de bekende brontypes (`local`, `sftp`, `sqldb`, `luscii`) afhandelt, terwijl deze PR een nieuw brontype toevoegt. Of een afnemer die op een tabelnaam in de staging-database leunt, terwijl deze PR de naamgeving van tabellen verandert. Dat is een bevinding, met bewijs zoals hieronder.
 4. **Opruimen:** zijn er debug-code, tijdelijke instellingen of TODO's achtergebleven?
 5. **Secrets:** staan er wachtwoorden, keys, SAS-tokens, connection strings of persoonlijke config in de wijziging? Altijd **[hoog]**.

@@ -1,7 +1,7 @@
 ---
 status: Voorgesteld
 datum: 2026-11-27
-betrokken: {invullen: welke teams of rollen, zoals DE?}
+betrokken: DE
 ---
 
 # AI-assistenten en documentatie volgen dezelfde werkwijze als HipsETL
@@ -26,13 +26,14 @@ Fenix neemt de werkwijze van HipsETL over, aangepast aan fenix:
 
 ## Overwogen alternatieven
 
-- {invullen: welke alternatieven zijn overwogen, en waarom vielen ze af?}
+- 
 
 ## Gevolgen
 
-- {invullen: wat wordt makkelijker, en welke nadelen nemen jullie bewust voor lief?}
+- Domeinkennis wordt gedocumenteerd in plaats van in het hoofd van één persoon opgeslagen. Vragen kunnen gesteld worden aan AI i.p.v. de desbetreffende persoon.
 - De oudere pagina's in `docs/`, zoals `fenix_architecture.md`, volgen deze structuur niet. Ze worden omgezet als iemand ze aanraakt. (volgt uit `docs/README.md`)
 - `/pr-check`, `/adr` en `/docs-bijwerken` werken in Claude Code. Met een andere AI-assistent geef je dezelfde instructies met de hand. (volgt uit `.claude/skills/`)
+- Kennis wat niet uit de code te halen valt en wat bijvoorbeeld buiten de repo ligt (zij het kennis over infrastructuur, bedrijfsregels, keuzes die gemaakt zijn voor code architectuur), wordt nu vastgelegd op een gestructureerde manier. Hierdoor kan iedere developer achterhalen wat dit project is, en waarom het is wat het is. Daarmee kan ook worden achterhaald of een beslissing op dit moment nog wel de juiste is, zonder hier de schrijvers van de code bij te hoeven betrekken.
 
 ## Raakt
 

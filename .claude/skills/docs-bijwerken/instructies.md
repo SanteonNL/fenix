@@ -17,7 +17,7 @@ First read `.agent/documentation/index.md` and `.agent/documentation/overview.md
 
    A silent assumption that the change makes untrue is a finding. A silent assumption that still holds becomes a "leunt op" on the resource page, or a rule on the application page.
 3. **Make a plan** and show it to the developer: which pages change, which pages are new, and whether an ADR is needed (see `.agent/documentation/adr.md`). Per page, list what changes in one line each.
-4. **Ask what you cannot know**, one or two questions at a time, in Dutch. Start with the `open` entries from the log. Typical questions:
+4. **Ask what you cannot know**, one or two questions at a time, in Dutch. Start with the `open` entries from the log, and every `{invullen}` in an ADR or page that this branch changes: ask that question in the conversation, and write the answer into the ADR or page yourself. Typical questions:
    - **Wat:** "In de code zie ik dat X gebeurt. Is dat de bedoeling, of een fout?"
    - **Waarom:** "Waarom moet dit zo?"
    - **Wie leunt erop:** "Gebruikt iets buiten de repo deze naam, map of logcode?"
