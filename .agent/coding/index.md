@@ -12,7 +12,7 @@ Use this index to decide which guideline file to read for the current task.
    3.2. naming.md
    3.3. nesting-and-structure.md
    3.4. comments-and-documentation.md
-4. Read topic-specific file(s) needed for the task.
+4. Read topic-specific file(s) needed for the task, and the folder rules for the folders you change (see Folder-Specific Rules).
 5. For non-trivial coding changes, also read abstraction.md and dependency-injection.md by default unless clearly irrelevant.
 6. Check final-guidance.md before final output.
 7. Check if personal folder is present in this folder and read all files
@@ -30,7 +30,7 @@ Use this index to decide which guideline file to read for the current task.
 - Primary focus: scope, operating principles, language matching, clarification behavior.
 
 - File: technology-context.md
-- Use when: selecting language conventions or working across Go, PowerShell, Bash, Bicep, or R.
+- Use when: selecting language conventions or working across Go, PowerShell, Bash, R, or Docker.
 - Primary focus: repository language context and idiomatic-language expectation.
 
 - File: coding-philosophy.md
@@ -69,20 +69,21 @@ Use this index to decide which guideline file to read for the current task.
 - Use when: performance concerns affect implementation choices.
 - Primary focus: avoid premature optimization, choose high-impact improvements.
 
-- File: infrastructure-bicep.md
-- Use when: creating or updating Bicep resources.
-- Primary focus: Azure tagging consistency and operational discoverability.
-
 - File: final-guidance.md
 - Use when: validating final quality before completing a task.
 - Primary focus: practical judgment, clarity, maintainability.
+
+## Folder-Specific Rules
+
+Some folders have rules of their own. When you write code in such a folder, or check a change to it, also read its rules file.
+
+No folder has rules of its own yet. When a folder gets rules of its own, put them in `folders/<folder>.md` and add a table here with the folder and its rules file.
 
 ## Multi-File Triggers
 
 - New feature in Go service layer: overview.md, technology-context.md, functions.md, nesting-and-structure.md, abstraction.md, dependency-injection.md, final-guidance.md.
 - Refactor unclear code with many comments: naming.md, nesting-and-structure.md, comments-and-documentation.md, abstraction.md, dependency-injection.md, final-guidance.md.
 - Performance-sensitive ETL path: coding-philosophy.md, performance-and-optimization.md, then final-guidance.md.
-- New infra module in Bicep: overview.md, infrastructure-bicep.md, final-guidance.md.
 
 ## Conflict Resolution Priority
 

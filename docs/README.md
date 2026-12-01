@@ -22,7 +22,6 @@ De andere pagina's in `docs/`, zoals `fenix_architecture.md`, zijn van vóór de
 ```text
 docs/
   README.md                    afspraken en zoeken (dit bestand)
-  pr-check.md                  de opdracht achter /pr-check
   resources/
     _template.md               begin hier voor een nieuwe resource
     <resource>.md              één pagina per resource
@@ -32,8 +31,9 @@ docs/
     _template-onderdeel.md          begin hier als een onderdeel een eigen pagina krijgt
     <app>/<onderdeel>.md            alleen als een onderdeel te groot wordt voor overview.md
   adr/
+    README.md                  de afspraken over ADR's
     _template.md               begin hier voor een nieuwe architectuurbeslissing
-    <nummer>-<naam>.md         één beslissing per bestand, zoals 0001-config-schema.md
+    <datum>-<naam>.md          één samenhangende beslissing per bestand, zoals 2026-11-25-config-schema.md
 ```
 
 ## Wat raakt mijn feature?
@@ -59,15 +59,16 @@ docs/
 2. **Eén resource, één vaste naam: de bestandsnaam van zijn pagina.** Gebruik kleine letters, koppeltekens en de naam waaronder collega's de resource kennen, zoals `staging-database.md`. Zet de echte naam, zoals die in de config of op de server staat, op de pagina zelf.
 3. **Noem je een resource of applicatie, link dan naar zijn pagina.** Zo vindt grep op de naam ook elke pagina die ernaar verwijst.
 4. **Onder "Wie of wat hangt van deze resource af?" staan applicaties en resources, geen functies of scripts.** Zet bij elke regel waar hij op leunt, in gewone woorden: de naam, een tabelnaam zoals `pja_journeys`, een configveld. Welke code ergens op leunt, vraag je per PR aan een AI-assistent.
-5. **Wat buiten de repo staat, moet in de docs staan.** Een AI-assistent kan een Power Automate-flow of een rapport niet zien. Maak of wijzig je zoiets, doe daarna een kleine docs-PR. Neem die stap op in het ticket.
+5. **Wat buiten de repo staat, moet in de docs staan.** Een AI-assistent kan een pipeline of rapport buiten de repo niet zien. Maak of wijzig je zoiets, doe daarna een kleine docs-PR. Neem die stap op in het ticket.
 6. **Docs in dezelfde PR als de code.** Verandert er iets aan wie op een resource leunt, of aan een businessregel? Pas de pagina aan in dezelfde PR. Loop daarvoor de [checklist](#checklist-voor-je-pr) hieronder na. Een AI-assistent kan de wijziging voorbereiden; jij controleert hem.
 7. **Schrijf als je het aanraakt.** Geen inhaalslag. Een korte pagina is beter dan geen pagina.
 8. **Houd het overzichtelijk.** Geen pagina per functie en geen techniek.
-9. **Een architectuurbeslissing krijgt een ADR.** Is een keuze moeilijk terug te draaien, raakt hij meerdere applicaties of resources, of waren er echte alternatieven? Leg hem dan vast in `docs/adr/`. Typ in Claude Code `/adr <onderwerp>`, bijvoorbeeld `/adr config-schema`. Weet je het onderwerp niet precies, typ dan alleen `/adr`: de AI-assistent stelt dan op basis van je branch onderwerpen voor, en jij kiest er een of noemt zelf een ander. Daarna stelt hij je vragen. De antwoorden komen van jou. Op de pagina's staat onder "Waarom niet anders?" alleen een link naar de ADR. Vlak voor de PR zet je de status op "Geaccepteerd", als het team het eens is.
+9. **Een architectuurbeslissing krijgt een ADR.** Wanneer een keuze een ADR krijgt, en hoe je hem schrijft, staat in de [afspraken over ADR's](adr/README.md).
+10. **Docs zijn openbaar.** Fenix is open source. Zet geen namen van personen of ziekenhuizen, interne systemen, inrichting van het dataplatform of patiëntdata in `docs/`. Zie "Always: Open Source" in `AGENTS.md`.
 
 ## Checklist voor je PR
 
-Loop deze lijst na voordat je een PR aanmaakt. Je mag hem in de beschrijving van je PR plakken en afvinken. Laat daarnaast een AI-assistent de [PR-check](pr-check.md) doen: typ `/pr-check` in Claude Code. Die werkt eerst de docs bij met de domeinkennis uit je branch, en controleert daarna alles. Plak de laatste regel van de PR-check in de beschrijving van je PR.
+Loop deze lijst na voordat je een PR aanmaakt. Je mag hem in de beschrijving van je PR plakken en afvinken. Laat daarnaast een AI-assistent de [PR-check](../.claude/skills/pr-check/instructies.md) doen: typ `/pr-check` in Claude Code. Die werkt eerst de docs bij met de domeinkennis uit je branch, en controleert daarna alles. Plak de laatste regel van de PR-check in de beschrijving van je PR.
 
 Tussendoor de docs bijwerken kan met `/docs-bijwerken`.
 
@@ -85,6 +86,6 @@ Tussendoor de docs bijwerken kan met `/docs-bijwerken`.
 - **Resource:** kopieer `resources/_template.md` naar `resources/<naam>.md`. Resources die bij elkaar horen delen één pagina.
 - **Applicatie:** kopieer `applications/_template.md` naar `applications/<app>/overview.md`. Wordt één onderdeel te groot voor `overview.md`, kopieer dan `applications/_template-onderdeel.md` naar `applications/<app>/<onderdeel>.md`. In `overview.md` blijven bij dat onderdeel alleen de eerste twee vragen staan, plus een link.
 
-- **Architectuurbeslissing:** typ `/adr <onderwerp>` in Claude Code, bijvoorbeeld `/adr config-schema`, of alleen `/adr` voor voorstellen. Zonder Claude Code kopieer je `adr/_template.md` naar `adr/<nummer>-<naam>.md`.
+- **Architectuurbeslissing:** zie de [afspraken over ADR's](adr/README.md).
 
 De templates leggen uit wat in elke sectie hoort.

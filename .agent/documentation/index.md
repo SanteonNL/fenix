@@ -4,6 +4,7 @@ This folder tells an agent how to apply the documentation architecture of this r
 The architecture itself is defined in `docs/` and is the source of truth:
 
 - `docs/README.md`: agreements, folder structure, PR checklist.
+- `docs/adr/README.md`: the agreements about ADRs.
 - Templates: `docs/resources/_template.md`, `docs/applications/_template.md`, `docs/applications/_template-onderdeel.md` and `docs/adr/_template.md`.
 - Older pages in the root of `docs/` predate this structure. Do not use them as an example for new pages.
 
@@ -36,15 +37,11 @@ If guidance in this folder conflicts with `docs/`, follow `docs/` and point out 
 
 - File: adr.md
 - Use when: a change contains an architecture decision, the user runs `/adr`, or a page needs "Waarom niet anders?".
-- Primary focus: when an ADR is needed, what you may fill in yourself, the interview with the user.
+- Primary focus: when an ADR is needed, what you may fill in yourself. Naming and status: `docs/adr/README.md`. The interview itself: `.claude/skills/adr/instructies.md`.
 
 - File: decision-log.md
 - Use when: always, during any conversation in which the developer makes decisions, gives reasons or states rules.
 - Primary focus: what to log in `.beslissingen/<branch>.md`, and what not.
-
-- File: update-docs.md
-- Use when: the user runs `/docs-bijwerken`, step 0 of `/pr-check`, or a finished code change touches something that has a page in `docs/`.
-- Primary focus: turning the decision log and the diff into page changes, and asking what you cannot know.
 
 - File: final-review.md
 - Use when: finishing any documentation change.
@@ -52,12 +49,12 @@ If guidance in this folder conflicts with `docs/`, follow `docs/` and point out 
 
 ## Multi-File Triggers
 
-- Preparing a PR, or `/docs-bijwerken`: overview.md, update-docs.md, decision-log.md, final-review.md. If a page must change, continue with the trigger below that fits.
+- Preparing a PR, or `/docs-bijwerken`: overview.md, `.claude/skills/docs-bijwerken/instructies.md`, decision-log.md, final-review.md. If a page must change, continue with the trigger below that fits.
 - New or changed resource page: overview.md, structure-and-content.md, writing-style.md, final-review.md, `docs/resources/_template.md`.
 - New or changed application or business rule: overview.md, structure-and-content.md, writing-style.md, final-review.md, `docs/applications/_template.md` (and `_template-onderdeel.md` for a large part).
 - New API: treat it as a part (onderdeel) of an application, or as an application of its own. See structure-and-content.md.
 - New non-trivial script: script-documentation.md, writing-style.md, final-review.md.
-- Architecture decision (or `/adr`): adr.md, writing-style.md, `docs/adr/_template.md`.
+- Architecture decision (or `/adr`): adr.md, `.claude/skills/adr/instructies.md`, writing-style.md, `docs/adr/README.md`, `docs/adr/_template.md`.
 
 ## When NOT to Write Documentation
 

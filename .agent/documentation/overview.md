@@ -8,7 +8,7 @@
 - **what an application should do**, and why: the business rules;
 - **architecture choices**: why something looks the way it does, and which alternatives were rejected.
 
-Two things get lost when nobody writes them down: the reasoning behind a choice, and dependencies that are invisible in the code. An example is a Power Automate flow outside the repo that reads the logs of a container instance by name. An agent reading the code cannot see that flow. It also cannot see what the code is supposed to do, so it will treat a bug as the intended behaviour.
+Two things get lost when nobody writes them down: the reasoning behind a choice, and dependencies that are invisible in the code. An example is a pipeline outside the repo that reads a table in the staging database by name, such as `luscii_patients`. An agent reading the code cannot see that pipeline. It also cannot see what the code is supposed to do, so it will treat a bug as the intended behaviour.
 
 The agreements are in `docs/README.md`.
 
@@ -32,14 +32,14 @@ The agreements are in `docs/README.md`.
 Do not run the impact check or change `docs/` after every edit. Work in a PR is iterative.
 
 - Keep the decision log while you work (decision-log.md).
-- At the end of a finished code change, check whether `docs/` must change, and offer `/docs-bijwerken` (update-docs.md).
+- At the end of a finished code change, check whether it changes something that has a page in `docs/`: a business rule, a dependent, the reason a resource exists, or a fact such as a name, schedule or mode. If it does, say so in one line and offer `/docs-bijwerken`. Do not run it while the developer is still trying out approaches.
 - After a large change, such as a new resource or a new part of an application, it is fine to write the docs right away. Later iterations can still change things, so step 0 of `/pr-check` always checks whether those docs still match the final code of the branch.
 
 ## Impact Check Before a PR
 
 Do this when the user asks to prepare a PR, or says the work is ready to merge. It covers all changes on the branch, not just the last edit. This is the agent version of the PR checklist in `docs/README.md`.
 
-1. **List the names of what the branch touches.** For example: resource names (in Azure and as page file names), application names, folder names such as `20_verified`, container name prefixes, log codes and schedules.
+1. **List the names of what the branch touches.** For example: resource names (in the config and as page file names), application names, source types such as `luscii`, table names in the staging database, config fields and output folders.
 2. **Search the docs for each name** from the repository root: `grep -ril "<name>" docs/`.
 3. **On each hit, read "Wie of wat hangt van deze resource af?"** (or "... van deze applicatie af?"). Check whether the change can break one of those dependents, and report what you found to the user.
 4. **Decide whether a page must change.** A page must change in the same PR when:

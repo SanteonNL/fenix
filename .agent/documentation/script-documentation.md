@@ -1,6 +1,6 @@
 # Script Documentation
 
-Technical documentation for a script, in a file next to the script. Unlike the pages in `docs/`, this documentation explains how the script works and how to use it. Example (from HipsETL): `pipelines/scripts/Copy-BlobsBetweenStorageAccounts.md`.
+Technical documentation for a script, in a file next to the script. Unlike the pages in `docs/`, this documentation explains how the script works and how to use it.
 
 ## When
 
@@ -9,7 +9,7 @@ Technical documentation for a script, in a file next to the script. Unlike the p
 
 ## Where
 
-- Next to the script, as `<script name>.md`, such as `Copy-BlobsBetweenStorageAccounts.md`.
+- Next to the script, as `<script name>.md`, such as `start-docker.md` next to `scripts/start-docker.ps1`.
 - The header of the script refers to this file.
 - Helper modules of the script do not get their own file. They refer to the same file.
 
@@ -29,9 +29,9 @@ Start with the TL;DR. Leave out the other sections when they do not apply.
 
 ## Boundary With docs/
 
-- Technique belongs here, including the reason for a technical choice, such as "copied through the build agent because of the network rules".
-- Who depends on the script or its pipeline, and the business rules it implements, belong on a page in `docs/`. Link to that page instead of repeating it. Example (from HipsETL): "data is never copied to production" is a rule on the page of the storage containers.
-- An architecture decision with real alternatives gets an ADR (see adr.md).
+- Technique belongs here, including the reason for a technical choice, such as "uses the pure Go SQLite driver, so no C compiler is needed".
+- Who depends on the script or its pipeline, and the business rules it implements, belong on a page in `docs/`. Link to that page instead of repeating it. Example: "a run never overwrites the previous run" is a rule on the page of the output folder.
+- Whether a choice gets an ADR follows "Wanneer schrijf je een ADR?" in `docs/adr/README.md`.
 
 ## Writing
 

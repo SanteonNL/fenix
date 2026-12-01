@@ -15,7 +15,7 @@ Prioritizing pure velocity can create immediate speed but accumulates technical 
 For this ETL platform, emphasize:
 
 1. Adaptability: data sources, transformations, and requirements change frequently across organizations and use cases.
-2. Performance: the tool processes potentially large datasets; efficient execution matters for user experience and Azure compute cost.
+2. Performance: the tool processes potentially large datasets; efficient execution matters for user experience and compute cost.
 3. Velocity: development speed matters, but is secondary to adaptability and performance.
 
 Prefer clear, extensible designs over quick hacks, and optimize performance deliberately rather than speculatively.

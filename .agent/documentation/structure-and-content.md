@@ -1,6 +1,6 @@
 # Page Types and Content
 
-This file covers the pages in `docs/`. Those record what cannot be derived from the code, and contain no technical explanation. Technical documentation next to a script, such as `Copy-BlobsBetweenStorageAccounts.md` in HipsETL, has another purpose and structure: see script-documentation.md.
+This file covers the pages in `docs/`. Those record what cannot be derived from the code, and contain no technical explanation. Technical documentation next to a script has another purpose and structure: see script-documentation.md.
 
 The templates in `docs/` define the sections of each page and explain them in comments. Follow the template; do not invent extra sections. This file covers what agents get wrong: choosing the page type, the rules per section, and what you must never fill in yourself.
 
@@ -8,20 +8,20 @@ The templates in `docs/` define the sections of each page and explain them in co
 
 | What you document                                                                 | Page                                                            | Template                                  |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------- |
-| Something others depend on: a container, a storage account, a flow, an alert, a notification | `docs/resources/<name>.md`                          | `docs/resources/_template.md`             |
+| Something others depend on: a database, an output folder, a file format, a release | `docs/resources/<name>.md`                                    | `docs/resources/_template.md`             |
 | What an application must do, and why: its parts and business rules                | `docs/applications/<app>/overview.md`                           | `docs/applications/_template.md`          |
 | A part of an application with many or precise rules                               | `docs/applications/<app>/<part>.md`                             | `docs/applications/_template-onderdeel.md` |
-| Why something is built this way, when there were alternatives                     | `docs/adr/<number>-<name>.md`                                   | `docs/adr/_template.md`, see adr.md       |
+| Why something is built this way, when there were alternatives                     | `docs/adr/<YYYY-MM-DD>-<name>.md`                               | `docs/adr/_template.md`, see adr.md       |
 | How to use a non-trivial script                                                   | Next to the script                                              | see script-documentation.md               |
 | How code works, or which code depends on what                                     | Nothing. That is in the code, or asked per PR.                  | —                                         |
 
 Guidelines:
 
-- **Resource or application?** Code with business rules is an application. Something that runs, stores or triggers, and that others depend on, is a resource. Things outside the repo (a Power Automate flow, an Azure DevOps notification) are resources.
+- **Resource or application?** Code with business rules is an application. Something that runs, stores or triggers, and that others depend on, is a resource. Things outside the repo that depend on fenix (a pipeline, a report) are resources.
 - **An API** is a part of the application that offers it. It becomes an application of its own only if it runs separately: its own resource, its own release, or another owning team. Its consumers go under "Wie of wat hangt van deze applicatie af?".
-- **Related resources share one page**, such as the two indicatoren container instances.
+- **Related resources share one page**, such as the staging database and the queries that fill it.
 - **Prefer updating an existing page** over creating a new one. Search first: `grep -ril "<name>" docs/`.
-- **File names** use lower case and hyphens, and the name colleagues use. Put the real name in Azure on the page itself, so a search on that name finds the page.
+- **File names** use lower case and hyphens, and the name colleagues use. Put the real name, as it is in the config or the code, on the page itself, so a search on that name finds the page.
 
 ## Rules per Section
 
@@ -32,7 +32,7 @@ Guidelines:
 **"Wie of wat hangt van deze resource/applicatie af?"**
 - One direction only: who depends on *this*, not what this depends on.
 - Applications and resources, never functions or scripts.
-- Every line says what the dependent leans on, in plain words: a name, a log code, the folder `20_verified`.
+- Every line says what the dependent leans on, in plain words: a name, a table name, a config field.
 - Link to the dependent's page if it exists. Mark things outside the repo with "(buiten de repo)".
 - You cannot see dependents outside the repo. Ask the user about them.
 

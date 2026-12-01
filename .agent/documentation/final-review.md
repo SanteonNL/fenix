@@ -1,6 +1,6 @@
 # Documentation Final Review
 
-Check this list before you present a documentation change as finished. It covers one documentation change. For a whole PR, the user runs `/pr-check` (`docs/pr-check.md`).
+Check this list before you present a documentation change as finished. It covers one documentation change. For a whole PR, the user runs `/pr-check` (`.claude/skills/pr-check/instructies.md`).
 
 ## Content
 
@@ -18,7 +18,7 @@ Check this list before you present a documentation change as finished. It covers
 
 - [ ] Every relative link points to a file that exists.
 - [ ] Every resource or application with its own page is linked where it is mentioned.
-- [ ] The real name in Azure (or the tool outside the repo) is on the page.
+- [ ] The real name, as it is in the config, the code or the tool outside the repo, is on the page.
 - [ ] If you renamed or moved something, no page still uses the old name or path. Search for the old name.
 
 ## Pages and ADRs
@@ -26,7 +26,7 @@ Check this list before you present a documentation change as finished. It covers
 - [ ] Template comments are removed, and the header is filled in or has a `{invullen}`.
 - [ ] `laatst-gecontroleerd` changed only if the whole page was compared with reality.
 - [ ] "Waarom niet anders?" contains only a link to an ADR, and that ADR lists the page under "Raakt".
-- [ ] A new ADR has the next free number and status `Voorgesteld`. A replaced ADR has status `Vervangen door ADR-<number>`.
+- [ ] A new ADR is named `<YYYY-MM-DD>-<name>.md` with the date it was created, and has status `Voorgesteld`. A replaced ADR has status `Vervangen door ADR <file name>`.
 
 ## Your Reply
 

@@ -4,4 +4,4 @@ description: PR-check op de wijzigingen van deze branch ten opzichte van main. W
 disable-model-invocation: true
 ---
 
-Lees `docs/pr-check.md` en voer de opdracht daarin uit.
+Lees `instructies.md` in deze map en voer de opdracht daarin uit.

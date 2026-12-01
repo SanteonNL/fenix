@@ -1,35 +1,22 @@
 ---
 status: Voorgesteld
-datum: <DD-MM-JJJJ>
-betrokken: <teams of rollen die de beslissing namen, zoals DA, DE>
-vervangt: <ADR-nummer, alleen als deze ADR een eerdere vervangt; anders deze regel weghalen>
+datum: <JJJJ-MM-DD>
+betrokken: <teams of rollen die de beslissing namen, zoals DA, DE; geen namen van personen of ziekenhuizen>
+ticket: <nummer van het ticket of GitHub-issue, als dat er is; anders deze regel weghalen>
+vervangt: <bestandsnaam van de ADR die deze vervangt, zonder .md; anders deze regel weghalen>
 ---
 
 <!--
-Kopieer dit bestand naar docs/adr/<nummer>-<korte-naam>.md, zoals 0001-autotest-containers.md.
-Het nummer is het hoogste nummer in deze map plus één. De korte naam gebruikt kleine letters en koppeltekens.
+Kopieer dit bestand naar docs/adr/<JJJJ-MM-DD>-<korte-naam>.md, zoals 2026-11-25-config-schema.md.
+Wanneer je een ADR schrijft, de naamgeving en de statussen staan in README.md in deze map.
 
-Een ADR (Architecture Decision Record) legt één beslissing vast: waarom we iets zo bouwen, en niet anders.
-Schrijf voor een collega die over twee jaar vraagt: "waarom is dit zo?".
-
-Datum: de dag waarop de status voor het laatst veranderde. Zet je de ADR op Geaccepteerd, dan wordt het die dag.
-
-Status:
-- Voorgesteld: de ADR is geschreven, maar nog niet afgerond.
-- Geaccepteerd: zet je vlak voor de PR, als het team het eens is met de beslissing.
-- Vervangen door ADR-<nummer>: een latere beslissing vervangt deze.
-
-Een geaccepteerde ADR pas je niet meer aan, behalve de status. Verandert de beslissing, schrijf dan een nieuwe ADR
-met "vervangt: ADR-<oud nummer>", en zet de oude op "Vervangen door ADR-<nieuw nummer>". Verandert maar een deel,
-dan vervangt de nieuwe ADR de oude toch helemaal, en herhaalt hij kort wat nog geldt.
-
-Laat een AI-assistent geen context, alternatieven of gevolgen verzinnen. Die komen van mensen. Gebruik /adr in Claude Code:
-dan stelt de assistent je gerichte vragen.
+Laat een AI-assistent geen context, alternatieven of gevolgen verzinnen. Die komen van mensen.
+Gebruik /adr in Claude Code: dan stelt de assistent je gerichte vragen.
 
 Haal deze commentaarblokken weg als je klaar bent.
 -->
 
-# ADR-<nummer>: {De beslissing in een paar woorden}
+# {De beslissing in een paar woorden}
 
 ## Context
 
@@ -37,8 +24,8 @@ Haal deze commentaarblokken weg als je klaar bent.
 Welk probleem moesten we oplossen? Waarom juist toen? Welke eisen of beperkingen speelden mee?
 
 Voorbeeld:
-Fouten in de dataverwerking komen in de logs in Log Analytics. Niemand leest die logs dagelijks,
-dus een fout blijft liggen tot een gebruiker erover klaagt.
+Een typfout in een veldnaam in de config werd stil genegeerd. Fenix draaide dan met de
+standaardwaarde, en niemand merkte het.
 -->
 
 ## Beslissing
@@ -47,7 +34,7 @@ dus een fout blijft liggen tot een gebruiker erover klaagt.
 Wat hebben we besloten? Eén tot drie zinnen, actief geschreven.
 
 Voorbeeld:
-Een Power Automate-flow leest elk uur de foutlogs, en maakt per fout een bug aan op de juiste backlog.
+Fenix leest de config strikt: een onbekend veld is een fout. Een JSON-schema beschrijft alle velden.
 -->
 
 ## Overwogen alternatieven
@@ -57,8 +44,7 @@ Elk alternatief dat echt op tafel lag, met de reden waarom we het niet kozen.
 Was er geen alternatief? Schrijf dat dan op, met de reden.
 
 Voorbeeld:
-- **Een Azure DevOps-pipeline die de logs leest:** de verbinding met de Log Analytics-workspaces
-  is lastiger op te zetten dan in Power Automate.
+- **Onbekende velden negeren met een waarschuwing:** een waarschuwing raakt zoek tussen de andere logregels.
 -->
 
 - **{alternatief}:** {waarom niet}
@@ -70,9 +56,9 @@ Wat wordt makkelijker, wat wordt moeilijker, en waar moet je voortaan op letten?
 Noem ook de nadelen die we bewust accepteren.
 
 Voorbeeld:
-- Fouten komen vanzelf als bug bij de juiste persoon terecht.
-- De flow staat buiten de repo. Wie de naam van de container instance of de logcodes verandert,
-  moet de flow aanpassen.
+- Een typfout valt direct op als een run start.
+- Wie een veld toevoegt, moet ook het schema bijwerken.
+- Een gebruiker die eigen velden in de config zet, krijgt een fout.
 -->
 
 - {gevolg}
@@ -84,7 +70,7 @@ Links naar de pagina's van de resources en applicaties waar deze beslissing over
 Zet op die pagina's onder "Waarom niet anders?" een link terug naar deze ADR.
 
 Voorbeeld:
-- [Power Automate bugflow](../resources/power-automate-bugflow.md)
+- [Fenix](../applications/fenix/overview.md)
 -->
 
 - [{Naam}](../resources/{bestand}.md)

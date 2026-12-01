@@ -6,7 +6,7 @@ laatst-gecontroleerd: <DD-MM-JJJJ>
 <!--
 Kopieer dit bestand naar docs/applications/<app>/overview.md.
 De mapnaam is de vaste naam van de applicatie: kleine letters en koppeltekens,
-zoals indicatoren, dsg of fhir-server.
+zoals fenix of artdecor.
 
 Doel: wie alleen deze pagina leest, weet precies wat de applicatie hoort te doen,
 en waarom. Schrijf in gewone taal.

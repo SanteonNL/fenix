@@ -6,7 +6,7 @@ laatst-gecontroleerd: <DD-MM-JJJJ>
 <!--
 Kopieer dit bestand naar docs/resources/<naam>.md.
 De bestandsnaam is de vaste naam van de resource: kleine letters, koppeltekens en de
-naam waaronder collega's hem kennen, zoals indicatoren-container-instances.md.
+naam waaronder collega's hem kennen, zoals staging-database.md.
 Resources die bij elkaar horen delen één pagina.
 
 Kop:
@@ -27,7 +27,7 @@ Haal deze commentaarblokken weg als je klaar bent.
 
 <!--
 Eén of twee zinnen: wat is het en wat doet het?
-Noem de echte naam in Azure (of elders), zodat grep op die naam deze pagina vindt.
+Noem de echte naam, zoals in de config of de code, zodat grep op die naam deze pagina vindt.
 Geen instellingen of parameters: die staan in de code.
 Staat de resource buiten de repo? Noem dan ook waar hij op leunt, want geen
 AI-assistent kan dat zien. Voor resources in de repo staat dat in de code.
@@ -41,12 +41,12 @@ AI-assistent kan dat zien. Voor resources in de repo staat dat in de code.
 
 <!--
 Optioneel. Alleen een link naar de ADR (architectuurbeslissing) die uitlegt waarom deze resource zo is
-gebouwd, zoals: Zie [ADR-0001](../adr/0001-autotest-containers.md).
+gebouwd, zoals: Zie [ADR 2026-11-25-config-schema](../adr/2026-11-25-config-schema.md).
 Is er een bewuste keuze gemaakt, maar nog geen ADR? Maak er dan een met /adr in Claude Code.
 Geen bewuste keuze? Haal deze sectie weg.
 -->
 
-Zie [ADR-<nummer>](../adr/<nummer>-<naam>.md).
+Zie [ADR <datum>-<naam>](../adr/<datum>-<naam>.md).
 
 ## Wie of wat hangt van deze resource af?
 
@@ -57,16 +57,16 @@ een andere resource, iets buiten de repo (een flow, een rapport) of een team.
 Deze lijst werkt maar één kant op. Je noemt wie van deze resource afhangt, niet
 waar deze resource zelf van afhangt.
 
-Voorbeeld: de Power Automate bugflow leest de logs van de indicatoren-instance.
-- Op indicatoren-container-instances.md staat de bugflow in deze lijst: verander je
-  de naam van de instance, dan vindt de flow geen logs meer.
-- Op power-automate-bugflow.md staat de instance níet in deze lijst: de instance
-  draait gewoon door als de flow stuk is.
+Voorbeeld: een pipeline buiten de repo leest de tabellen in de staging-database.
+- Op staging-database.md staat de pipeline in deze lijst: verander je de naam van
+  een tabel, dan vindt de pipeline hem niet meer.
+- Op de pagina van de pipeline staat de staging-database níet in deze lijst: de
+  database werkt gewoon door als de pipeline stuk is.
 
 Per regel:
 - wie: link naar zijn pagina als die bestaat, en zet erbij of hij buiten de repo staat;
 - wat hij doet met deze resource;
-- waarop hij leunt, in gewone woorden: de naam, de logcodes, de map 20_verified.
+- waarop hij leunt, in gewone woorden: de naam, een tabelnaam zoals luscii_patients, een configveld.
 
 Noem applicaties en resources, geen functies of scripts. Welke code op deze resource
 leunt, vraag je per PR aan een AI-assistent.

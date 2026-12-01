@@ -8,7 +8,7 @@ De PR-check heeft twee delen. Eerst werk je de docs bij, daarna controleer je de
 
 **Stap 0: docs bijwerken**
 
-Volg `.agent/documentation/update-docs.md`, ook als de developer `/docs-bijwerken` al gedraaid heeft. Zo zijn de docs bij elke PR bijgewerkt. Docs die eerder in de branch geschreven zijn, kunnen door latere wijzigingen verouderd zijn. Stel de vragen die je niet uit de code kunt halen, en laat de developer de wijzigingen goedkeuren. Is er niets bij te werken, zeg dat dan in één regel en ga door.
+Volg de stappen van `/docs-bijwerken` in `.claude/skills/docs-bijwerken/instructies.md`, ook als de developer `/docs-bijwerken` al gedraaid heeft. Zo zijn de docs bij elke PR bijgewerkt. Docs die eerder in de branch geschreven zijn, kunnen door latere wijzigingen verouderd zijn. Stel de vragen die je niet uit de code kunt halen, en laat de developer de wijzigingen goedkeuren. Is er niets bij te werken, zeg dat dan in één regel en ga door.
 
 **Stap 1: controleren**
 
@@ -17,6 +17,7 @@ Controleer alle wijzigingen op deze branch ten opzichte van `origin/main`, inclu
 **Controleer:**
 
 1. **Code:** volgen de wijzigingen `.agent/coding/`?
+   - **Mapregels:** heeft een map met een gewijzigd bestand eigen regels (zie "Folder-Specific Rules" in `.agent/coding/index.md`)? Loop dan ook die regels na.
 2. **Docs:** doe de impact-check uit `.agent/documentation/overview.md` en loop de checklist in `docs/README.md` na.
 3. **Domeinkennis:** staat er in de wijziging een businessregel, reden of architectuurkeuze die niet in `docs/` staat? Verzin hem niet. Zet hem bij de vragen.
    - Een architectuurkeuze zonder ADR (zie `.agent/documentation/adr.md`)? Zet bij "Te doen": "ADR schrijven met `/adr`".
@@ -31,6 +32,15 @@ Controleer alle wijzigingen op deze branch ten opzichte van `origin/main`, inclu
    - **secrets:** keys, tokens, wachtwoorden, connection strings, of een URL met SAS-token.
 
    Let ook op `cat`, `message`, `Write-Host`, `echo` en `set -x`. Altijd **[hoog]**.
+7. **Dependencies:** voegt de branch een library of andere dependency toe, of kiest hij een andere? Kijk in `go.mod` en in andere bestanden met dependencies, zoals `requirements.txt` of `package.json`. Indirecte dependencies (`// indirect` in `go.mod`) sla je over. Doe per nieuwe dependency een klein onderzoek naar de kwaliteit:
+   - **Aankondigen:** zeg eerst in één regel welke dependencies je gaat onderzoeken, en dat je daarvoor op internet zoekt. Zo weet de developer waarom je ineens gaat zoeken. Zoek alleen op de naam van de library, nooit met code of andere informatie uit de repo.
+   - **Onderhoud:** datum van de laatste commit en de laatste release, en of de repository gearchiveerd of deprecated is.
+   - **Gebruik:** aantal GitHub-stars, en of bekende projecten de library gebruiken.
+   - **Reputatie:** openstaande security-meldingen, en wat anderen over de library zeggen, zoals bekende problemen of een aanbevolen alternatief.
+   - **Licentie:** past de licentie bij een open-sourceproject?
+
+   Zet de uitkomst per dependency onder "Dependencies" in het antwoord, met de bron van elk gegeven. Is een library gearchiveerd, deprecated of al jaren niet bijgewerkt, of heeft hij een open security-melding? Dat is een bevinding **[middel]** bij "Te doen", met een alternatief als je dat gevonden hebt. Kun je iets niet vinden, schrijf dan "onbekend". Verzin geen cijfers.
+8. **Openbaar:** fenix is open source. Staat er iets in de wijziging dat volgens "Always: Open Source" in `AGENTS.md` niet openbaar mag? Kijk naar code, docs, tests, testdata, config-voorbeelden, commentaar en commitberichten. Patiëntdata en secrets zijn altijd **[hoog]**. De branch is al openbaar zodra hij gepusht is. Zet daarom bij de bevinding dat een secret vervangen moet worden, en leg de developer voor of de data uit de geschiedenis moet. Herschrijf de geschiedenis nooit zelf: dat besluit de developer, en hij voert het zelf uit of geeft je er expliciet opdracht voor. Andere interne informatie, zoals de naam van een ziekenhuis, is **[middel]**: haal hem uit het bestand, de geschiedenis hoeft niet opgeschoond.
 
 **Bewijs:**
 
@@ -57,6 +67,15 @@ Schrijf een beschrijving die de developer in de PR plakt. Een reviewer begint hi
 - **Waarom:** per onderwerp het probleem en waarom deze wijziging het oplost. Noem het probleem concreet: de foutmelding, de situatie of het voorbeeld. Haal de reden uit het gesprek met de developer, het beslissingenlog, de commitberichten of `docs/`. Verzin hem niet. Weet je hem niet, zet dan `{invullen: <vraag>}`.
 - Kort en in gewone taal, volgens `.agent/documentation/writing-style.md`. Herhaal geen docs: noem de pagina die deze PR verandert.
 - Beschrijf wat er na de merge in `main` staat. Tijdelijke code of testcode hoort niet in de beschrijving, maar is een bevinding bij "Te doen".
+- De beschrijving is openbaar. Ook hier geldt "Always: Open Source" in `AGENTS.md`.
+
+**PR-titel:**
+
+Stel een titel voor. De changelog van een release wordt gemaakt uit de PR-titels (zie `CONTRIBUTING.md`), dus de titel is voor wie fenix gebruikt.
+
+- Format: `<Type>: <wijziging in het kort>`, in het Engels, zoals de bestaande titels op `main`. Bijvoorbeeld `Feature: Add go releaser`.
+- **Type:** bijvoorbeeld `Feature`, `Fix` of `Docs`. Twijfel je, vraag het de developer.
+- Zeg wat er voor een gebruiker verandert, niet hoe het gebouwd is.
 
 **Antwoord in dit formaat, en niet meer dan dat:**
 
@@ -70,6 +89,10 @@ Schrijf een beschrijving die de developer in de PR plakt. Een reviewer begint hi
 ## Vragen
 
 - <wat je niet uit de code kunt halen>
+
+## Dependencies
+
+- `<library>`: laatste commit <datum>, laatste release <datum>, <aantal> stars, licentie <licentie>. <onderhouden / niet onderhouden, en wat anderen erover zeggen>. (<bronnen>)
 
 ## PR-beschrijving
 
@@ -85,10 +108,14 @@ Schrijf een beschrijving die de developer in de PR plakt. Een reviewer begint hi
 
 PR-check gedraaid op <korte commit-hash>: <aantal> hoog, <aantal> middel, <aantal> laag open.
 ```
+
+## PR-titel
+
+`<Type>: <wijziging in het kort>`
 ````
 
 - Sorteer "Te doen" van belangrijk naar minder belangrijk. **Hoog** betekent dat iets stuk gaat, dat er domeinkennis verloren gaat, of dat data in test of productie geraakt kan worden. **Laag** betekent dat het netjes is om te doen.
-- Is er niets te doen of te vragen? Schrijf dan "Niets." onder die kop.
-- Zet onder de PR-beschrijving één regel: hoeveel bevindingen de tweede agent heeft weggehaald, aangepast of naar "Vragen" verplaatst.
+- Is er niets te doen of te vragen, of zijn er geen nieuwe dependencies? Schrijf dan "Niets." onder die kop.
+- Zet onder de PR-titel één regel: hoeveel bevindingen de tweede agent heeft weggehaald, aangepast of naar "Vragen" verplaatst.
 - De laatste regel van de PR-beschrijving (`PR-check gedraaid op ...`) laat de reviewer zien of de PR-check op de laatste versie gedraaid is.
 - Geen uitleg en geen complimenten. De gebruiker vraagt zelf door.

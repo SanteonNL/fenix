@@ -6,7 +6,9 @@ Most examples use Go (Golang) since it is the primary language in this codebase.
 
 - PowerShell scripts
 - Bash scripts
-- Bicep infrastructure code
 - R scripts
+- Docker files
 
 Language conventions should still be respected. Prefer idiomatic code for each language.
+
+Infrastructure is not part of this repository: no Azure resources or Bicep. Docker is the limit.
