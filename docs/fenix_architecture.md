@@ -1068,6 +1068,8 @@ per-source choice, independent of environment.
 |---|---|---|
 | `LusciiSource` | `api` | Calls the live REST API; typed deserialisation per source |
 | `LocalSource` | `local` | Reads all files from `dir`; `.json` and `.csv` auto-detected by extension |
+| `nza.Source` | `nza` | Downloads pinned NZa code tables (dbc-pakket) and loads them as CSV, see below |
+| `cibg.Source` | `cibg` | Loads the latest CIBG add-on geneesmiddelen list (Farmatec xlsx) when it is a new release, see below |
 
 **`LocalSource` is generic.** It handles both JSON (API-shaped) and CSV files from
 the same directory. Switching from live to local — or adding a new source like SIM —
@@ -1092,6 +1094,144 @@ sources:
 
 Adding a new API source requires one Go file implementing the `Source` interface
 and one `case` in `buildSource()`.
+
+#### Code tables — the `nza` source
+
+The NZa code systems (DBC-diagnoses per specialism, zorgtypen, zorgactiviteiten)
+are offered by no FHIR server. The source type `nza` (`internal/source/nza`)
+downloads the pinned tables of the dbc-pakket from puc.overheid.nl (cached in
+`.cache/sources/<name>/`, refused when the zip is not the pinned version),
+decodes them from Windows-1252 and loads them like any CSV: `nza_typeringslijst`,
+`nza_zorgactiviteiten`, plus `nza_tables` (puc, version and file per table).
+
+```yaml
+sources:
+  nza:
+    type: nza
+    tables:
+      - {table: typeringslijst, puc: PUC_789350_22, version: "20250501"}
+      - {table: zorgactiviteiten, puc: PUC_801981_22, version: "20251001"}
+```
+
+The conversion is SQL, as for every other source, with one difference: a code
+table is not per patient. Instead of `queries/<source>/fhir/`, its queries live
+in `queries/<source>/conformance/`. The API server runs those once at start-up
+(`cmd/fenix/sourceconformance.go`) and adds the resources to the conformance
+store, so they are served like the resources of a package: read, search by url,
+`ValueSet/$expand`, `ValueSet/$validate-code`, `CodeSystem/$lookup` and
+`CodeSystem/$validate-code` (with the validity period of each code as the
+properties `effectiveDate`, `retirementDate` and `status`). A complete
+CodeSystem replaces the fragment of the same url and version from a package.
+The tables must be in staging before the server starts: `-cmd load nza` with a
+persistent staging database, or `serve-all`.
+
+A load only does work when the version changes: a table that staging already holds
+at the configured puc and version (per `nza_tables`) is not downloaded or loaded
+again.
+
+#### Code tables — the `cibg` source
+
+The CIBG publishes the add-on geneesmiddelen list every month on Farmatec: per
+add-on product (Z-indexnummer) the indications it may be declared for. The source
+type `cibg` (`internal/source/cibg`) has no version to pin, because Farmatec has
+no fixed download URL. Each load reads the publications page
+(`url`, default Farmatec's "actuele publicaties"), finds the "Excel-bestand Add-on
+GS <maand> <jaar>" document and compares its G-Standaard month with `cibg_release`
+in staging. Only a different release is downloaded (cached in
+`.cache/sources/<name>/`) and loaded: the first sheet of the xlsx (read without
+an Excel library, `xlsx.go`) into `cibg_addon`, then `cibg_release` (release,
+version `yyyy-mm`, published date, document page, file). When the page cannot be
+read, the staged release is kept, with a warning.
+
+```yaml
+sources:
+  cibg:
+    type: cibg
+```
+
+History: `cibg_history` keeps per release the indications it holds (version,
+release, published, code, display, definition). Each load adds the releases that
+are missing, from the current release, the "voorgaande publicaties" page
+(Farmatec keeps 12 months online, older ones only on request at the CIBG) and
+every zip in the cache (`addon-gs-<maand>-<jaar>.zip`). The cache therefore keeps
+the history across a new staging database, and an older release obtained from
+the CIBG is added by putting its zip there. A month's page on Farmatec is only
+read when no release with its publication date is in the history (the month in
+its name is not reliable), so an up-to-date load costs two page requests.
+
+`queries/cibg/conformance/codesystem.sql` builds one CodeSystem
+`cibg-addon-indicatie`, url `http://farmatec.nl` (the system of the ArtDecor
+ValueSet `CIBG_IndicatiesCodelijst` it replaces), version the current G-Standaard
+month, with every indication of the history: code `IndicatieNr` (Vektis
+COD646-CIBG), display `VerkorteIndicatie` and definition `Indicatie` of the
+latest release that holds it, older short texts as designations, and the
+properties `effectiveDate` (first day of the first release in the history),
+`retirementDate` (last day of the last release, when the current one no longer
+holds it) and `status`. `effectiveDate` is bounded by the history: for a code
+that was already there in its oldest release it is that month, not the real
+start. `IndicatieSoort` (geregistreerd, off-label, ...) is left out: it belongs
+to the combination of product and indication, not to the indication.
+
+#### Code tables — how to use them
+
+Both sources are configured in `config/sim-on-fhir-package.yaml`, whose staging
+database is persistent (`output/staging.db`). The commands below use that config.
+
+**1. Load (and later: update).** Load writes the tables into staging. It only
+downloads and loads what changed: for `nza` a new puc/version in the config, for
+`cibg` a new month on Farmatec (plus missing history months). An up-to-date load
+takes well under a second, so it is safe to run on a schedule, e.g. monthly for
+`cibg`.
+
+```bash
+go run ./cmd/fenix -config config/sim-on-fhir-package.yaml -cmd load nza cibg
+```
+
+The first `cibg` load fetches the current release and the 12 months of history
+Farmatec keeps online (about 20 MB, under a minute). Zips are kept in
+`.cache/sources/<source>/`; keep that folder, it is what rebuilds the `cibg`
+history in a new staging database.
+
+**2. Serve.** The API server builds the CodeSystems from staging once, at
+start-up. Restart it after a load that brought something new; a server that was
+already running does not see it.
+
+```bash
+go run ./cmd/fenix -config config/sim-on-fhir-package.yaml -cmd serve
+```
+
+The start-up log lists per source the number of resources built
+("Conformance resources built from source ... resources=30" for nza, 1 for cibg).
+`resources=0` or "no such table" means the source is not in staging: load it first.
+
+**3. View.** Three ways, all showing the same resources:
+
+| How | Command or URL |
+|---|---|
+| Browser | `http://127.0.0.1:8080/terminology`, e.g. `#CodeSystem/http%3A%2F%2Ffarmatec.nl` |
+| FHIR API | `GET /r4/CodeSystem/cibg-addon-indicatie`, `GET /r4/CodeSystem?url=http://farmatec.nl`, `CodeSystem/$lookup`, `CodeSystem/$validate-code` (examples in `test/requests/sim-on-fhir.http`) |
+| Files | `go run ./cmd/fenix -config config/sim-on-fhir-package.yaml -cmd conformance [source ...]` |
+
+`-cmd conformance` needs no server. It runs only the conformance queries (of the
+named sources, or of all) against staging and writes each resource,
+pretty-printed, to `<output>/conformance/<source>/<ResourceType>-<id>.json` (in
+the timestamped run directory when `output.local.useTimestamp` is on). Unlike
+`-cmd convert -sql <file>`, it runs no transforms and no patient conversions of
+the other sources. It exits with status 1 when nothing was exported.
+
+**Adding a code table of another source** takes a source type that loads the
+table into staging (see `internal/source/nza` or `internal/source/cibg`) and SQL
+in `queries/<source>/conformance/*.sql` in the usual row format; serving,
+`$lookup`, `$validate-code`, the terminology browser and `-cmd conformance` then
+work without further code.
+
+The API server shows everything the conformance store holds at
+`http://<host>/terminology`: every CodeSystem and ValueSet, with its origin
+(package, folder or source), searchable and filterable by origin. A CodeSystem
+shows its concepts with designations and properties (validity, status); a
+ValueSet its compose, with links to the CodeSystems and ValueSets it uses, and
+its expansion through FENIX's own `ValueSet/$expand` (local, or on a
+terminology server). A deep link is `/terminology#CodeSystem/<url>|<version>`.
 
 ---
 

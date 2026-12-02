@@ -131,3 +131,128 @@ func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestCodeSystemOperations(t *testing.T) {
+	st := conformance.NewStore(zerolog.Nop())
+	cs := `{"resourceType":"CodeSystem","id":"nza-zorgtype","url":"https://declaratie.nza.nl/zorgtype","version":"20250501",
+		"name":"NzaZorgtype","content":"complete","concept":[
+		{"code":"11","display":"Reguliere zorg","designation":[{"use":{"display":"eerdere NZa-omschrijving"},"value":"reguliere zorg"}],
+		 "property":[{"code":"effectiveDate","valueDateTime":"2002-04-01"},{"code":"status","valueCode":"active"}]},
+		{"code":"12","display":"Spoedeisende zorg",
+		 "property":[{"code":"retirementDate","valueDateTime":"2007-12-31"},{"code":"status","valueCode":"retired"}]}]}`
+	if _, err := st.Add([]byte(cs), "test"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{conformance: st, log: zerolog.Nop()}
+	param := func(body map[string]any, name string) any {
+		for _, p := range body["parameter"].([]any) {
+			if m := p.(map[string]any); m["name"] == name {
+				for k, v := range m {
+					if k != "name" {
+						return v
+					}
+				}
+			}
+		}
+		return nil
+	}
+
+	code, body := get(t, s, "/r4/CodeSystem/$lookup?system=https://declaratie.nza.nl/zorgtype&code=11")
+	if code != 200 || param(body, "display") != "Reguliere zorg" || param(body, "version") != "20250501" {
+		t.Fatalf("$lookup: %d %s", code, mustJSON(body))
+	}
+	if !strings.Contains(mustJSON(body), `"valueDateTime":"2002-04-01"`) || !strings.Contains(mustJSON(body), `"valueString":"reguliere zorg"`) {
+		t.Fatalf("$lookup should give properties and designations: %s", mustJSON(body))
+	}
+	if code, _ := get(t, s, "/r4/CodeSystem/$lookup?system=https://declaratie.nza.nl/zorgtype&code=99"); code != 404 {
+		t.Fatalf("$lookup of an unknown code: %d", code)
+	}
+	if code, _ := get(t, s, "/r4/CodeSystem/$lookup?system=https://ex.org/other&code=1"); code != 404 {
+		t.Fatalf("$lookup in an unknown code system: %d", code)
+	}
+
+	_, body = get(t, s, "/r4/CodeSystem/nza-zorgtype/$validate-code?code=12")
+	if param(body, "result") != true || !strings.Contains(param(body, "message").(string), "retired since 2007-12-31") {
+		t.Fatalf("a retired code exists, with a message: %s", mustJSON(body))
+	}
+	_, body = get(t, s, "/r4/CodeSystem/$validate-code?url=https://declaratie.nza.nl/zorgtype&code=11&display=reguliere%20zorg")
+	if param(body, "result") != true || param(body, "message") == nil {
+		t.Fatalf("an older description is valid, with a message: %s", mustJSON(body))
+	}
+	_, body = get(t, s, "/r4/CodeSystem/$validate-code?url=https://declaratie.nza.nl/zorgtype&code=11&display=iets%20anders")
+	if param(body, "result") != false {
+		t.Fatalf("a wrong display is invalid: %s", mustJSON(body))
+	}
+	_, body = get(t, s, "/r4/CodeSystem/$validate-code?url=https://declaratie.nza.nl/zorgtype&code=99")
+	if param(body, "result") != false {
+		t.Fatalf("an unknown code is invalid: %s", mustJSON(body))
+	}
+	if code, _ := get(t, s, "/r4/CodeSystem/$subsumes?system=https://declaratie.nza.nl/zorgtype&codeA=11&codeB=12"); code != 404 {
+		t.Fatalf("other operations are refused: %d", code)
+	}
+}
+
+func TestTerminologyBrowserAPI(t *testing.T) {
+	s := conformanceServer(t)
+	cs := `{"resourceType":"CodeSystem","id":"nza-zorgtype","url":"https://declaratie.nza.nl/zorgtype","version":"20250501","name":"NzaZorgtype","content":"complete","concept":[{"code":"11"}]}`
+	if _, err := s.conformance.Add([]byte(cs), "queries/nza/conformance/codesystem.sql"); err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	call := func(path string) (int, []byte) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Code, rec.Body.Bytes()
+	}
+
+	code, body := call("/terminology")
+	if code != 200 || !strings.Contains(string(body), "FENIX Terminology") {
+		t.Fatalf("page: %d", code)
+	}
+	code, body = call("/api/terminology")
+	var list struct{ Items []terminologyItem }
+	if code != 200 || json.Unmarshal(body, &list) != nil {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	var sawCS, sawVS bool
+	for _, it := range list.Items {
+		if it.Type == "CodeSystem" && it.ID == "nza-zorgtype" && it.Origin == "source nza" {
+			sawCS = true
+		}
+		if it.Type == "ValueSet" && it.ID == "ibd-verrichting" {
+			sawVS = true
+		}
+		if it.Type == "StructureDefinition" {
+			t.Fatal("only CodeSystems and ValueSets are listed")
+		}
+	}
+	if !sawCS || !sawVS {
+		t.Fatalf("list should hold the CodeSystem (origin source nza) and the ValueSet: %s", body)
+	}
+
+	code, body = call("/api/terminology/resource?type=CodeSystem&url=https://declaratie.nza.nl/zorgtype&version=20250501")
+	if code != 200 || !strings.Contains(string(body), `"code":"11"`) {
+		t.Fatalf("resource by url: %d %s", code, body)
+	}
+	if code, _ = call("/api/terminology/resource?type=ValueSet&id=ibd-verrichting"); code != 200 {
+		t.Fatalf("resource by id: %d", code)
+	}
+	if code, _ = call("/api/terminology/resource?type=CodeSystem&url=https://ex.org/none"); code != 404 {
+		t.Fatalf("unknown: %d", code)
+	}
+	if code, _ = call("/api/terminology/resource?type=StructureDefinition&id=observation-san"); code != 400 {
+		t.Fatalf("other types are refused: %d", code)
+	}
+	if code, _ = call("/api/terminology"); code != 200 {
+		t.Fatal(code)
+	}
+	if code, _ := (&Server{}).handlerCode("/api/terminology"); code != 404 {
+		t.Fatalf("without a store: %d", code)
+	}
+}
+
+func (s *Server) handlerCode(path string) (int, []byte) {
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec.Code, rec.Body.Bytes()
+}

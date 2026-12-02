@@ -3,6 +3,7 @@ package fhirserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -177,6 +178,10 @@ func (s *Server) conformanceSearch(w http.ResponseWriter, r *http.Request, resou
 }
 
 func (s *Server) conformanceOperation(w http.ResponseWriter, resourceType, op, id string, params map[string]string) {
+	if resourceType == "CodeSystem" {
+		s.codeSystemOperation(w, op, id, params)
+		return
+	}
 	if resourceType != "ValueSet" {
 		fhirError(w, fmt.Sprintf("operation %s is not supported on %s", op, resourceType), http.StatusNotFound)
 		return
@@ -278,6 +283,138 @@ func (s *Server) valueSetValidateCode(w http.ResponseWriter, ref string, params 
 		out = append(out, map[string]any{"name": "message", "valueString": fmt.Sprintf("%s|%s is not in ValueSet %s", system, code, ref)})
 	}
 	writeFHIRJSON(w, http.StatusOK, map[string]any{"resourceType": "Parameters", "parameter": out})
+}
+
+// codeSystemOperation serves CodeSystem/$lookup and CodeSystem/$validate-code
+// against the loaded CodeSystems (packages, folders and the CodeSystems built
+// from sources, e.g. the NZa tables). The code system is named by system (for
+// $lookup) or url (for $validate-code), either with version, or by the id in
+// the path; a coding parameter (POST) sets system and code.
+func (s *Server) codeSystemOperation(w http.ResponseWriter, op, id string, params map[string]string) {
+	if op != "$lookup" && op != "$validate-code" {
+		fhirError(w, fmt.Sprintf("operation %s is not supported on CodeSystem (supported: $lookup, $validate-code)", op), http.StatusNotFound)
+		return
+	}
+	ref := params["system"]
+	if ref == "" {
+		ref = params["url"]
+	}
+	if v := params["version"]; v != "" && ref != "" {
+		ref += "|" + v
+	}
+	if id != "" {
+		ref = "CodeSystem/" + id
+	}
+	code := params["code"]
+	if ref == "" || code == "" {
+		fhirError(w, op+" needs a code and a system (or url, or a CodeSystem id in the path)", http.StatusBadRequest)
+		return
+	}
+	info, found, err := s.conformance.LookupCode(ref, code)
+	if err != nil {
+		status := http.StatusUnprocessableEntity
+		var nl conformance.ErrCodeSystemNotLoaded
+		if errors.As(err, &nl) {
+			status = http.StatusNotFound
+		}
+		fhirError(w, err.Error(), status)
+		return
+	}
+	if op == "$lookup" {
+		if !found {
+			msg := fmt.Sprintf("code %q is not in CodeSystem %s", code, ref)
+			if info.Content != "complete" {
+				msg += fmt.Sprintf(" (only a %s of it is loaded)", info.Content)
+			}
+			fhirError(w, msg, http.StatusNotFound)
+			return
+		}
+		writeFHIRJSON(w, http.StatusOK, map[string]any{"resourceType": "Parameters", "parameter": lookupParameters(info)})
+		return
+	}
+	writeFHIRJSON(w, http.StatusOK, map[string]any{"resourceType": "Parameters",
+		"parameter": validateCodeParameters(info, found, ref, params["display"])})
+}
+
+// lookupParameters is the $lookup answer: name, version, display, designation and property.
+func lookupParameters(c *conformance.CodeInfo) []map[string]any {
+	out := []map[string]any{}
+	if c.Name != "" {
+		out = append(out, map[string]any{"name": "name", "valueString": c.Name})
+	}
+	if c.Version != "" {
+		out = append(out, map[string]any{"name": "version", "valueString": c.Version})
+	}
+	if c.Display != "" {
+		out = append(out, map[string]any{"name": "display", "valueString": c.Display})
+	}
+	if c.Definition != "" {
+		out = append(out, map[string]any{"name": "definition", "valueString": c.Definition})
+	}
+	for _, d := range c.Designations {
+		part := []map[string]any{}
+		if d.Language != "" {
+			part = append(part, map[string]any{"name": "language", "valueCode": d.Language})
+		}
+		if len(d.Use) > 0 {
+			part = append(part, map[string]any{"name": "use", "valueCoding": d.Use})
+		}
+		part = append(part, map[string]any{"name": "value", "valueString": d.Value})
+		out = append(out, map[string]any{"name": "designation", "part": part})
+	}
+	for _, p := range c.Properties {
+		out = append(out, map[string]any{"name": "property", "part": []map[string]any{
+			{"name": "code", "valueCode": p.Code},
+			{"name": "value", p.ValueType: p.Value},
+		}})
+	}
+	return out
+}
+
+// validateCodeParameters is the CodeSystem/$validate-code answer. A retired code is valid
+// (it exists) with a message; a display that is neither the display nor a designation is
+// result false, as terminology servers do.
+func validateCodeParameters(c *conformance.CodeInfo, found bool, ref, display string) []map[string]any {
+	if !found {
+		msg := fmt.Sprintf("code %q is not in CodeSystem %s", c.Code, ref)
+		if c.Content != "complete" {
+			msg += fmt.Sprintf(" (only a %s of it is loaded, so the code may still exist)", c.Content)
+		}
+		return []map[string]any{{"name": "result", "valueBoolean": false}, {"name": "message", "valueString": msg}}
+	}
+	result, msgs := true, []string{}
+	if display != "" && display != c.Display {
+		known := false
+		for _, d := range c.Designations {
+			if d.Value == display {
+				known = true
+			}
+		}
+		switch {
+		case known:
+			msgs = append(msgs, fmt.Sprintf("display %q is a designation, not the display %q", display, c.Display))
+		case strings.EqualFold(display, c.Display):
+			msgs = append(msgs, fmt.Sprintf("display %q differs only in case from %q", display, c.Display))
+		default:
+			result = false
+			msgs = append(msgs, fmt.Sprintf("display %q does not match %q", display, c.Display))
+		}
+	}
+	if c.Retired() {
+		m := "code is retired"
+		if end := c.Property("retirementDate"); end != "" {
+			m += " since " + end
+		}
+		msgs = append(msgs, m)
+	}
+	out := []map[string]any{{"name": "result", "valueBoolean": result}}
+	if c.Display != "" {
+		out = append(out, map[string]any{"name": "display", "valueString": c.Display})
+	}
+	if len(msgs) > 0 {
+		out = append(out, map[string]any{"name": "message", "valueString": strings.Join(msgs, "; ")})
+	}
+	return out
 }
 
 // operationParams collects the parameters of a request: the query string, and

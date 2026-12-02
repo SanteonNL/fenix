@@ -32,6 +32,33 @@ sources:
     dir: ../sim-on-fhir
     load: false
 
+  # NZa code tables (dbc-pakket), pinned like sim-on-fhir's external-definitions.yaml.
+  # Loaded into staging as nza_<table>; on start the API server turns them into complete
+  # CodeSystems with queries/nza/conformance/codesystem.sql (DBC-diagnoses per specialism,
+  # zorgtype, zorgactiviteit) that replace the fragments of the package. Load once:
+  #   go run ./cmd/fenix -config config/sim-on-fhir-package.yaml -cmd load nza
+  # A new dbc-pakket: change puc and version (the NZa has no API that announces one).
+  # A load skips every table already in staging at the configured puc and version.
+  nza:
+    type: nza
+    tables:
+      - table: typeringslijst      # Elektronische Typeringslijst: diagnoses and zorgtypen
+        puc: PUC_789350_22
+        version: "20250501"
+      - table: zorgactiviteiten    # Zorgactiviteiten Tabel
+        puc: PUC_801981_22
+        version: "20251001"
+
+  # CIBG add-on geneesmiddelen: the indications (IndicatieNr, Vektis COD646-CIBG) as the
+  # CodeSystem http://farmatec.nl (queries/cibg/conformance/codesystem.sql). Farmatec
+  # publishes a new list every month; each load checks the publications page and only
+  # downloads and loads a release that differs from the one in staging. The CodeSystem keeps
+  # the history of every release loaded (Farmatec has the last 12 months online; the first
+  # load fetches those, about 20 MB, later loads only what is new):
+  #   go run ./cmd/fenix -config config/sim-on-fhir-package.yaml -cmd load cibg
+  cibg:
+    type: cibg
+
   # Files only, not loaded into staging. A private git repository with queries:
   # fenix-queries:
   #   type: git                         # git sources never load into staging

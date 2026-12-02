@@ -21,8 +21,10 @@ import (
 	"github.com/SanteonNL/fenix/internal/output"
 	"github.com/SanteonNL/fenix/internal/querycompiler"
 	"github.com/SanteonNL/fenix/internal/source"
+	_ "github.com/SanteonNL/fenix/internal/source/cibg"
 	_ "github.com/SanteonNL/fenix/internal/source/local"
 	_ "github.com/SanteonNL/fenix/internal/source/luscii"
+	_ "github.com/SanteonNL/fenix/internal/source/nza"
 	_ "github.com/SanteonNL/fenix/internal/source/sftp"
 	_ "github.com/SanteonNL/fenix/internal/source/sqldb"
 	"github.com/google/uuid"
@@ -37,7 +39,7 @@ var (
 	configPath     = flag.String("config", "config/config.yaml", "Path to configuration file")
 	sqlFile        = flag.String("sql", "", "SQL file with conversion queries (overrides config)")
 	csvFile        = flag.String("file", "", "Specific CSV file to load (optional, loads all if omitted)")
-	command        = flag.String("cmd", "all", "Command: load, convert, all, serve, serve-all, validate, findings")
+	command        = flag.String("cmd", "all", "Command: load, convert, all, serve, serve-all, conformance, validate, findings")
 	help           = flag.Bool("help", false, "Show help message")
 	servePort      = flag.String("port", "127.0.0.1:8080", "Address for the FHIR API server (used with -cmd serve)")
 	queryConfigDir = flag.String("query-config", "config/queries", "Query compiler config directory (used with -cmd serve)")
@@ -159,6 +161,21 @@ func main() {
 		fallthrough
 	case "serve":
 		startFHIRServer(db, cfg, repoRoot, &log)
+	case "conformance":
+		write := func(name string, data []byte) (string, error) {
+			if outputMgr != nil {
+				return outputMgr.WriteFile(name, data)
+			}
+			path := filepath.Join(resolvePath(repoRoot, cfg.Output.Local.Dir), name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return "", err
+			}
+			return path, os.WriteFile(path, data, 0o644)
+		}
+		if exportSourceConformance(ctx, db, cfg, repoRoot, sourceNames, write, &log) == 0 {
+			log.Error().Msg("No conformance resources exported")
+			os.Exit(1)
+		}
 	default:
 		log.Fatal().Str("command", *command).Msg("Unknown command")
 	}
@@ -552,6 +569,8 @@ func startFHIRServer(stagingDB *sqlx.DB, cfg *config.Config, repoRoot string, lo
 	compiler.SetSQLBaseDir(cfg.QueriesRoot(context.Background(), repoRoot, *log))
 
 	profileSvc, conceptMapSvc, conceptMapsDir, obsDefs, conformanceStore, datasetCatalog := loadTerminology(cfg, repoRoot, log)
+	// Code tables from sources (e.g. type nza) live in staging, also when -data-source is used.
+	loadSourceConformance(context.Background(), stagingDB, cfg, repoRoot, profileSvc, conceptMapSvc, conformanceStore, log)
 
 	conv := converter.NewFHIRConverter(db, *log, profileSvc, conceptMapSvc)
 	conv.SetConcurrency(cfg.Performance.EffectiveStatementWorkers(pool), cfg.Performance.BuildWorkers)
@@ -579,6 +598,8 @@ func startFHIRServer(stagingDB *sqlx.DB, cfg *config.Config, repoRoot string, lo
 	srv.SetDatasets(datasetCatalog)
 	srv.SetFindingsDir(resolvePath(repoRoot, cfg.Output.FindingsDir()))
 	logFindingsLocation(log, *servePort, resolvePath(repoRoot, cfg.Output.FindingsDir()))
+	log.Info().Str("url", "http://"+*servePort+"/terminology").Any("resources", conformanceStore.Count()).
+		Msg("Terminology browser: the loaded CodeSystems and ValueSets")
 	every, err := cfg.Output.FindingsFlushEvery()
 	if err != nil {
 		log.Fatal().Err(err).Msg("Invalid configuration")
@@ -607,12 +628,18 @@ Options:
   -config string   Path to configuration file (default "config/config.yaml")
   -sql    string   SQL file with multi-statement conversion queries
   -file   string   Specific CSV file to load (optional)
-  -cmd    string   load | convert | all | serve | serve-all | validate | findings  (default "all")
+  -cmd    string   load | convert | all | serve | serve-all | conformance | validate | findings  (default "all")
   -help            Show this help message
 
 Findings dashboard (reads output/findings, no database):
   -cmd findings [-port 127.0.0.1:8080]   then open http://127.0.0.1:8080/findings
   The API server (-cmd serve) serves the same page at /findings.
+
+Conformance export (code tables built from sources, e.g. nza, cibg):
+  -cmd conformance [source ...]   run queries/<source>/conformance/*.sql against staging and
+                                  write each resource to <output>/conformance/<source>/
+                                  <ResourceType>-<id>.json (the same resources -cmd serve serves).
+                                  Load the source first: -cmd load <source>.
 
 Validate (static, reads the SQL text only, never runs it):
   -cmd validate [source ...]   check conversion SQL against the FHIR model and profiles

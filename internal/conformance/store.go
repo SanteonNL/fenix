@@ -104,12 +104,13 @@ func (s *Store) AddLazy(h Head, path string, wrapped bool) (bool, error) {
 
 // Store is an in-memory index of conformance resources.
 type Store struct {
-	mu      sync.RWMutex
-	byID    map[string]map[string]*Entry   // type -> id -> entry
-	byURL   map[string]map[string][]*Entry // type -> url (no version) -> entries (all versions)
-	expands sync.Map                       // reference -> *cached expansion
-	remotes []*RemoteServer                // terminology servers for what cannot be expanded locally (AddRemote)
-	log     zerolog.Logger
+	mu          sync.RWMutex
+	byID        map[string]map[string]*Entry   // type -> id -> entry
+	byURL       map[string]map[string][]*Entry // type -> url (no version) -> entries (all versions)
+	expands     sync.Map                       // reference -> *cached expansion
+	codeSystems sync.Map                       // *Entry -> *codeIndex, see LookupCode
+	remotes     []*RemoteServer                // terminology servers for what cannot be expanded locally (AddRemote)
+	log         zerolog.Logger
 }
 
 // NewStore returns an empty store.
@@ -148,11 +149,18 @@ func (s *Store) Add(raw []byte, origin string) (ok bool, err error) {
 }
 
 // addEntry indexes e by id and canonical url; false when it is a duplicate.
+// The one exception to "the first one loaded wins": a complete CodeSystem
+// replaces a fragment of the same url and version (e.g. the full NZa table,
+// built from a source at start-up, replaces the fragment an IG package holds).
 func (s *Store) addEntry(e *Entry) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, prev := range s.byURL[e.ResourceType][e.URL] {
+	for i, prev := range s.byURL[e.ResourceType][e.URL] {
 		if e.URL != "" && prev.Version == e.Version {
+			if e.ResourceType == "CodeSystem" && contentMode(e) == "complete" && contentMode(prev) == "fragment" {
+				s.replace(i, prev, e)
+				return true
+			}
 			return false // the same canonical resource again, e.g. from a folder and a package
 		}
 	}
@@ -183,6 +191,46 @@ func (s *Store) addEntry(e *Entry) bool {
 		urls[e.URL] = append(urls[e.URL], e)
 	}
 	return true
+}
+
+// replace puts e in the place of prev (the i-th entry of its url). Called with s.mu held.
+func (s *Store) replace(i int, prev, e *Entry) {
+	s.byURL[e.ResourceType][e.URL][i] = e
+	ids := s.byID[e.ResourceType]
+	if ids == nil {
+		ids = map[string]*Entry{}
+		s.byID[e.ResourceType] = ids
+	}
+	if prev.ID != "" && ids[prev.ID] == prev {
+		delete(ids, prev.ID)
+	}
+	if e.ID != "" {
+		if _, taken := ids[e.ID]; !taken {
+			ids[e.ID] = e
+		}
+	}
+	s.expands.Range(func(k, _ any) bool { s.expands.Delete(k); return true }) // expansions may have used prev
+	s.codeSystems.Delete(prev)
+	s.log.Info().Str("url", e.URL).Str("version", e.Version).Str("fragment", prev.Origin).Str("complete", e.Origin).
+		Msg("Complete CodeSystem replaces the fragment of the same version")
+}
+
+// contentMode is CodeSystem.content of e ("complete" when absent), "" when it cannot be read.
+func contentMode(e *Entry) string {
+	raw, err := e.Content()
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		Content string `json:"content"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	if doc.Content == "" {
+		return "complete"
+	}
+	return doc.Content
 }
 
 // AddFile stores the resource in one JSON file.

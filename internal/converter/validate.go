@@ -310,6 +310,8 @@ func newFHIRResource(resourceType string) (interface{}, error) {
 		return &fhir.EpisodeOfCare{}, nil
 	case "QuestionnaireResponse":
 		return &fhir.QuestionnaireResponse{}, nil
+	case "CodeSystem": // built from code tables, e.g. queries/nza/conformance/codesystem.sql
+		return &fhir.CodeSystem{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported resource type: %s", resourceType)
 	}

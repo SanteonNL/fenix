@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FENIX Terminology</title>
+<style>
+  :root {
+    /* Same palette as the ConceptMap editor and the findings dashboard (santeon.nl). */
+    --bg: #f4f6f7;
+    --panel: #ffffff;
+    --border: #dde3e6;
+    --text: #1d2b32;
+    --muted: #65767d;
+    --brand-blue: #009ee2;
+    --brand-blue-dark: #0085bd;
+    --brand-blue-soft: #e6f7fd;
+    --accent: #e40050;
+    --warn-bg: #fff6e0;
+    --warn: #8a5a00;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    --sans: "Trenda", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+  header {
+    padding: 14px 24px; background: var(--panel); border-bottom: 3px solid var(--brand-blue);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none;
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  header .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  header nav a { color: var(--brand-blue-dark); text-decoration: none; font-size: 13px; margin-left: 16px; }
+  header nav a:hover { text-decoration: underline; }
+
+  .layout { flex: 1; display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tabs button {
+    flex: 1; font: inherit; font-size: 13px; padding: 11px 8px; border: none; background: none; cursor: pointer; border-radius: 0;
+    color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px;
+  }
+  .tabs button.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+  .tabs .count { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
+  .filters { padding: 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); }
+  input[type=search], select {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; background: #fff;
+  }
+  input[type=search]:focus, select:focus { outline: none; border-color: var(--brand-blue); }
+  .list { overflow-y: auto; flex: 1; }
+  .list .item { padding: 9px 14px; border-bottom: 1px solid #eef2f4; cursor: pointer; }
+  .list .item:hover { background: var(--brand-blue-soft); }
+  .list .item.selected { background: var(--brand-blue-soft); box-shadow: inset 3px 0 0 var(--brand-blue); }
+  .list .name { font-size: 13px; font-weight: 600; word-break: break-word; }
+  .list .url { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; margin-top: 2px; }
+  .list .meta { margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .list .more { padding: 10px 14px; font-size: 12px; color: var(--muted); }
+
+  .badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #eef2f4; color: var(--muted); white-space: nowrap; }
+  .badge.blue { background: var(--brand-blue-soft); color: var(--brand-blue-dark); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.red { background: #fdeaf1; color: var(--accent); }
+
+  main { overflow-y: auto; padding: 24px; min-height: 0; }
+  .empty { color: var(--muted); font-size: 14px; margin-top: 40px; text-align: center; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  .panel h2 { font-size: 18px; margin: 0 0 4px; }
+  .panel h3 { font-size: 14px; margin: 0 0 10px; }
+  .panel .desc { color: var(--muted); font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: 13px; margin-top: 12px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-all; }
+  .panel .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .notice { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 9px 12px; font-size: 13px; margin-top: 12px; }
+  .error { background: #fdeaf1; color: var(--accent); border-radius: 10px; padding: 9px 12px; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .toolbar input[type=search] { max-width: 340px; }
+  .toolbar label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .toolbar .info { font-size: 12px; color: var(--muted); margin-left: auto; }
+  button {
+    font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); border-radius: 999px; padding: 6px 14px;
+  }
+  button:hover:not(:disabled) { border-color: var(--brand-blue); color: var(--brand-blue-dark); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { background: #fff; color: var(--accent); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #fafcfd; color: var(--muted); font-weight: 600; position: sticky; top: 0; }
+  tr.retired td { color: var(--muted); }
+  td .alt { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  td .def { color: var(--text); font-size: 12px; margin-top: 2px; opacity: .8; }
+  .tablewrap { border: 1px solid var(--border); border-radius: 12px; overflow: auto; max-height: 70vh; }
+  a.link { color: var(--brand-blue-dark); cursor: pointer; text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+  .rule { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #fbfdfe; font-size: 13px; }
+  .rule .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rule ul { margin: 8px 0 0; padding-left: 18px; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--brand-blue-dark); }
+  pre.json { font-family: var(--mono); font-size: 12px; background: #fafcfd; border: 1px solid var(--border); border-radius: 10px; padding: 12px; overflow: auto; max-height: 60vh; }
+
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { max-height: 45vh; border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>FENIX Terminology</h1>
+    <div class="sub">CodeSystems and ValueSets loaded from packages, folders and sources</div>
+  </div>
+  <nav>
+    <a href="/conceptmaps">ConceptMaps</a>
+    <a href="/findings">Findings</a>
+  </nav>
+</header>
+<div class="layout">
+  <aside>
+    <div class="tabs">
+      <button data-type="CodeSystem" class="active">CodeSystems<span class="count" id="countCS"></span></button>
+      <button data-type="ValueSet">ValueSets<span class="count" id="countVS"></span></button>
+    </div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search name, url or id" autocomplete="off">
+      <select id="origin"><option value="">All origins</option></select>
+    </div>
+    <div class="list" id="list"></div>
+  </aside>
+  <main id="detail"><div class="empty">Loading…</div></main>
+</div>
+
+<script>
+"use strict";
+const MAX_LIST = 400;       // rows rendered in the list
+const MAX_CONCEPTS = 500;   // rows rendered in a CodeSystem's concept table
+const PAGE = 100;           // expansion page size
+
+const state = { items: [], type: "CodeSystem", selected: null, csUrls: new Set() };
+let scrollToSelected = false; // set when an item is opened from outside the list (link, URL)
+const $ = (id) => document.getElementById(id);
+
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function badge(text, cls = "") { return `<span class="badge ${cls}">${esc(text)}</span>`; }
+function keyOf(it) { return `${it.type}|${it.url || ""}|${it.version || ""}|${it.id || ""}`; }
+function errorText(body, fallback) {
+  if (body && body.error) return body.error;
+  if (body && body.issue && body.issue.length) return body.issue.map((i) => (i.details && i.details.text) || i.diagnostics || i.code).join("\n");
+  return fallback;
+}
+async function getJSON(url) {
+  const r = await fetch(url, { headers: { Accept: "application/fhir+json, application/json" } });
+  let body = null;
+  try { body = await r.json(); } catch (_) { /* not JSON */ }
+  if (!r.ok) throw new Error(errorText(body, `HTTP ${r.status}`));
+  return { body, origin: r.headers.get("X-Fenix-Origin") };
+}
+
+// ── List ────────────────────────────────────────────────────────────────
+async function loadList() {
+  try {
+    const { body } = await getJSON("/api/terminology");
+    state.items = body.items;
+  } catch (e) {
+    $("list").innerHTML = `<div class="error" style="margin:12px">${esc(e.message)}</div>`;
+    $("detail").innerHTML = `<div class="empty">Nothing to show.</div>`;
+    return;
+  }
+  state.csUrls = new Set(state.items.filter((i) => i.type === "CodeSystem").map((i) => i.url));
+  $("countCS").textContent = state.items.filter((i) => i.type === "CodeSystem").length;
+  $("countVS").textContent = state.items.filter((i) => i.type === "ValueSet").length;
+  const origins = [...new Set(state.items.map((i) => i.origin))].sort();
+  $("origin").innerHTML = `<option value="">All origins</option>` + origins.map((o) => `<option>${esc(o)}</option>`).join("");
+  renderList();
+  if (!openFromHash()) $("detail").innerHTML = `<div class="empty">Select a CodeSystem or ValueSet.</div>`;
+}
+
+function renderList(reset = false) {
+  const q = $("q").value.trim().toLowerCase();
+  const origin = $("origin").value;
+  const rows = state.items.filter((i) => i.type === state.type && (!origin || i.origin === origin) &&
+    (!q || [i.name, i.url, i.id, i.version].some((v) => (v || "").toLowerCase().includes(q))));
+  rows.sort((a, b) => (a.name || a.id || a.url).localeCompare(b.name || b.id || b.url));
+  const sel = state.selected && keyOf(state.selected);
+  // A window of MAX_LIST rows, around the selected one when it lies further down.
+  const at = sel ? rows.findIndex((i) => keyOf(i) === sel) : -1;
+  if (reset) state.listStart = 0;
+  let start = Math.max(0, Math.min(state.listStart || 0, rows.length - MAX_LIST));
+  if (at >= 0 && (at < start || at >= start + MAX_LIST)) start = Math.max(0, Math.min(at - MAX_LIST / 2, rows.length - MAX_LIST));
+  state.listStart = start;
+  const end = Math.min(rows.length, start + MAX_LIST);
+  $("list").innerHTML = (start > 0 ? `<div class="more">${start} earlier, refine the search</div>` : "") +
+    rows.slice(start, end).map((i, n) => `
+    <div class="item${keyOf(i) === sel ? " selected" : ""}" data-n="${start + n}">
+      <div class="name">${esc(i.name || i.id || i.url)}</div>
+      <div class="url">${esc(i.url || "")}</div>
+      <div class="meta">${i.version ? badge(i.version) : ""}${badge(i.origin, "blue")}${i.status && i.status !== "active" ? badge(i.status) : ""}</div>
+    </div>`).join("") +
+    (rows.length > end ? `<div class="more">${rows.length - end} more, refine the search</div>` : "") +
+    (rows.length === 0 ? `<div class="more">No ${state.type}s match.</div>` : "");
+  [...$("list").querySelectorAll(".item")].forEach((el) => {
+    el.onclick = () => select(rows[+el.dataset.n]);
+  });
+  const selEl = $("list").querySelector(".item.selected");
+  if (selEl && scrollToSelected) { selEl.scrollIntoView({ block: "center" }); scrollToSelected = false; }
+}
+
+function setType(type) {
+  state.type = type;
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.type === type));
+  renderList(true);
+}
+
+// Deep link: #CodeSystem/<url>|<version>
+function openFromHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const m = h.match(/^(CodeSystem|ValueSet)\/(.*)$/);
+  if (!m) return false;
+  const [url, version] = m[2].split("|");
+  const it = state.items.find((i) => i.type === m[1] && i.url === url && (!version || i.version === version)) ||
+    { type: m[1], url, version };
+  scrollToSelected = true;
+  if (state.type !== m[1]) setType(m[1]);
+  select(it, false);
+  return true;
+}
+
+function openByUrl(type, url, version) {
+  const it = state.items.find((i) => i.type === type && i.url === url && (!version || i.version === version)) ||
+    state.items.find((i) => i.type === type && i.url === url);
+  if (it) { setType(type); scrollToSelected = true; select(it); }
+}
+
+async function select(it, push = true) {
+  state.selected = it;
+  renderList();
+  if (push) history.replaceState(null, "", `#${it.type}/${encodeURIComponent(it.url || "")}${it.version ? "|" + encodeURIComponent(it.version) : ""}`);
+  $("detail").innerHTML = `<div class="empty">Loading ${esc(it.name || it.url)}…</div>`;
+  const params = new URLSearchParams({ type: it.type });
+  if (it.url) { params.set("url", it.url); if (it.version) params.set("version", it.version); } else params.set("id", it.id);
+  try {
+    const { body, origin } = await getJSON(`/api/terminology/resource?${params}`);
+    if (state.selected !== it) return; // another one was clicked meanwhile
+    (it.type === "CodeSystem" ? renderCodeSystem : renderValueSet)(body, origin || it.origin);
+    $("detail").scrollTop = 0;
+  } catch (e) {
+    $("detail").innerHTML = `<div class="error">${esc(e.message)}</div>`;
+  }
+}
+
+// ── Shared header ───────────────────────────────────────────────────────
+function headerPanel(r, origin, extraBadges = "") {
+  const kv = [
+    ["url", r.url ? `<span class="mono">${esc(r.url)}</span>` : ""],
+    ["version", esc(r.version)],
+    ["id", `<span class="mono">${esc(r.id)}</span>`],
+    ["name", esc(r.name)],
+    ["publisher", esc(r.publisher)],
+    ["origin", esc(origin)],
+  ].filter(([, v]) => v);
+  return `
+    <div class="panel">
+      <h2>${esc(r.title || r.name || r.id)}</h2>
+      <div class="meta">${badge(r.resourceType, "blue")} ${r.status ? badge(r.status) : ""} ${extraBadges}</div>
+      <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+      ${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}
+    </div>`;
+}
+
+function rawPanel(r) {
+  return `<div class="panel"><details id="rawDetails"><summary>Raw JSON</summary><pre class="json" id="rawJson"></pre></details></div>`;
+}
+function wireRaw(r) {
+  const d = $("rawDetails");
+  d.ontoggle = () => { if (d.open && !$("rawJson").textContent) $("rawJson").textContent = JSON.stringify(r, null, 2); };
+}
+
+// ── CodeSystem ──────────────────────────────────────────────────────────
+function propValue(p) {
+  for (const k in p) if (k.startsWith("value")) {
+    const v = p[k];
+    return typeof v === "object" ? (v.code || v.display || JSON.stringify(v)) : String(v);
+  }
+  return "";
+}
+
+function flattenConcepts(list, depth = 0, out = []) {
+  for (const c of list || []) {
+    const props = {};
+    for (const p of c.property || []) props[p.code] = propValue(p);
+    const status = (props.status || "").toLowerCase();
+    out.push({ code: c.code, display: c.display || "", definition: c.definition || "", depth,
+      designations: (c.designation || []).map((d) => ({ value: d.value, use: d.use && (d.use.display || d.use.code) })),
+      props, retired: ["retired", "inactive", "deprecated"].includes(status) || props.inactive === "true" });
+    flattenConcepts(c.concept, depth + 1, out);
+  }
+  return out;
+}
+
+function renderCodeSystem(cs, origin) {
+  const concepts = flattenConcepts(cs.concept);
+  const propCodes = [...new Set([...(cs.property || []).map((p) => p.code), ...concepts.flatMap((c) => Object.keys(c.props))])];
+  const retired = concepts.filter((c) => c.retired).length;
+  const content = cs.content || "complete";
+  const extra = badge(`content ${content}`, content === "complete" ? "" : "warn") + " " +
+    badge(`${concepts.length} concepts`) + (retired ? " " + badge(`${retired} retired`, "red") : "");
+  let notice = "";
+  if (content !== "complete") notice = `<div class="notice">This CodeSystem has content "${esc(content)}": only part of its codes is loaded, so a code that is missing here may still exist.</div>`;
+  if (content === "not-present") notice = `<div class="notice">This CodeSystem holds no codes (content "not-present"). Codes of ${esc(cs.url)} can only be checked on a terminology server.</div>`;
+
+  $("detail").innerHTML = headerPanel(cs, origin, extra) +
+    (notice ? `<div class="panel" style="padding:10px 18px">${notice}</div>` : "") +
+    ((cs.property || []).length ? `
+    <div class="panel"><h3>Properties</h3><div class="tablewrap"><table>
+      <tr><th>code</th><th>type</th><th>description</th></tr>
+      ${cs.property.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${esc(p.type)}</td><td>${esc(p.description || p.uri || "")}</td></tr>`).join("")}
+    </table></div></div>` : "") +
+    (concepts.length ? `
+    <div class="panel"><h3>Concepts</h3>
+      <div class="toolbar">
+        <input type="search" id="cq" placeholder="Filter code, display, definition or designation" autocomplete="off">
+        ${retired ? `<label><input type="checkbox" id="hideRetired"> hide retired</label>` : ""}
+        <span class="info" id="cinfo"></span>
+      </div>
+      <div class="tablewrap"><table id="ctable"></table></div>
+    </div>` : "") +
+    rawPanel(cs);
+  wireRaw(cs);
+  if (!concepts.length) return;
+
+  const draw = () => {
+    const q = $("cq").value.trim().toLowerCase();
+    const hide = $("hideRetired") && $("hideRetired").checked;
+    const rows = concepts.filter((c) => (!hide || !c.retired) && (!q ||
+      c.code.toLowerCase().includes(q) || c.display.toLowerCase().includes(q) || c.definition.toLowerCase().includes(q) ||
+      c.designations.some((d) => (d.value || "").toLowerCase().includes(q))));
+    $("cinfo").textContent = rows.length > MAX_CONCEPTS ? `showing ${MAX_CONCEPTS} of ${rows.length}` : `${rows.length} shown`;
+    $("ctable").innerHTML = `<tr><th>code</th><th>display</th>${propCodes.map((p) => `<th>${esc(p)}</th>`).join("")}</tr>` +
+      rows.slice(0, MAX_CONCEPTS).map((c) => `
+        <tr class="${c.retired ? "retired" : ""}">
+          <td class="mono" style="padding-left:${10 + c.depth * 16}px">${esc(c.code)}</td>
+          <td>${esc(c.display)}${c.definition && c.definition !== c.display ? `<div class="def">${esc(c.definition)}</div>` : ""}${c.designations.map((d) => `<div class="alt">${d.use ? esc(d.use) + ": " : ""}${esc(d.value)}</div>`).join("")}</td>
+          ${propCodes.map((p) => `<td class="${p === "status" ? "" : "mono"}">${p === "status" && c.props[p] ? badge(c.props[p], c.retired ? "red" : "") : esc(c.props[p] || "")}</td>`).join("")}
+        </tr>`).join("");
+  };
+  let t;
+  $("cq").oninput = () => { clearTimeout(t); t = setTimeout(draw, 150); };
+  if ($("hideRetired")) $("hideRetired").onchange = draw;
+  draw();
+}
+
+// ── ValueSet ────────────────────────────────────────────────────────────
+function systemLink(system, version) {
+  if (!system) return "";
+  if (state.csUrls.has(system)) {
+    return `<a class="link mono" data-cs="${esc(system)}" data-version="${esc(version || "")}">${esc(system)}</a>`;
+  }
+  return `<span class="mono">${esc(system)}</span> ${badge("not loaded", "warn")}`;
+}
+
+function ruleHtml(rule, kind) {
+  const parts = [];
+  if (rule.concept && rule.concept.length) {
+    parts.push(`<details><summary>${rule.concept.length} listed concept${rule.concept.length === 1 ? "" : "s"}</summary>
+      <div class="tablewrap" style="margin-top:8px"><table><tr><th>code</th><th>display</th></tr>
+      ${rule.concept.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.display || "")}</td></tr>`).join("")}
+      </table></div></details>`);
+  } else if (rule.system && !(rule.filter && rule.filter.length)) {
+    parts.push(`<div>all codes of the code system</div>`);
+  }
+  if (rule.filter && rule.filter.length) {
+    parts.push(`<ul>${rule.filter.map((f) => `<li class="mono">${esc(f.property)} ${esc(f.op)} ${esc(f.value)}</li>`).join("")}</ul>`);
+  }
+  if (rule.valueSet && rule.valueSet.length) {
+    parts.push(`<ul>${rule.valueSet.map((v) => {
+      const [url, ver] = v.split("|");
+      const known = state.items.some((i) => i.type === "ValueSet" && i.url === url);
+      return `<li>${known ? `<a class="link mono" data-vs="${esc(url)}" data-version="${esc(ver || "")}">${esc(v)}</a>` : `<span class="mono">${esc(v)}</span> ${badge("not loaded", "warn")}`}</li>`;
+    }).join("")}</ul>`);
+  }
+  return `<div class="rule"><div class="head">${badge(kind, kind === "exclude" ? "red" : "blue")} ${systemLink(rule.system, rule.version)} ${rule.version ? badge(rule.version) : ""}</div>${parts.join("")}</div>`;
+}
+
+function renderValueSet(vs, origin) {
+  const inc = (vs.compose && vs.compose.include) || [];
+  const exc = (vs.compose && vs.compose.exclude) || [];
+  const stored = vs.expansion && vs.expansion.contains ? vs.expansion.contains.length : 0;
+  $("detail").innerHTML = headerPanel(vs, origin) +
+    (vs.compose ? `<div class="panel"><h3>Definition (compose)</h3>${inc.map((r) => ruleHtml(r, "include")).join("")}${exc.map((r) => ruleHtml(r, "exclude")).join("")}</div>`
+      : `<div class="panel"><h3>Definition</h3><div class="desc">No compose: the ValueSet only carries an expansion (${stored} codes).</div></div>`) +
+    `<div class="panel"><h3>Expansion</h3>
+      <div class="toolbar">
+        <button class="primary" id="expandBtn">Expand</button>
+        <input type="search" id="xq" placeholder="Filter code or display" autocomplete="off" disabled>
+        <span class="info" id="xinfo">Expands with FENIX's own ValueSet/$expand, locally or on a terminology server</span>
+      </div>
+      <div id="xout"></div>
+    </div>` +
+    rawPanel(vs);
+  wireRaw(vs);
+  wireLinks();
+
+  const ref = vs.url;
+  let offset = 0, filter = "";
+  const expand = async () => {
+    $("expandBtn").disabled = true;
+    $("xout").innerHTML = `<div class="empty" style="margin:10px 0">Expanding…</div>`;
+    const p = new URLSearchParams({ url: ref, count: PAGE, offset });
+    if (vs.version) p.set("valueSetVersion", vs.version);
+    if (filter) p.set("filter", filter);
+    try {
+      const { body } = await getJSON(`/r4/ValueSet/$expand?${p}`);
+      if (state.selected === null || state.selected.url !== vs.url) return;
+      const x = body.expansion || {};
+      const src = ((x.parameter || []).find((q) => q.name === "expansion-source") || {}).valueString || "";
+      const total = x.total ?? (x.contains || []).length;
+      const rows = x.contains || [];
+      $("xinfo").innerHTML = `${badge(src === "local" ? "expanded by FENIX" : "expanded on " + src, "blue")} ${total} code${total === 1 ? "" : "s"}${filter ? " matching" : ""}`;
+      $("xq").disabled = false;
+      $("xout").innerHTML = rows.length ? `
+        <div class="tablewrap"><table><tr><th>system</th><th>code</th><th>display</th></tr>
+        ${rows.map((c) => `<tr><td>${systemLink(c.system, c.version)}</td><td class="mono">${esc(c.code)}</td><td>${esc(c.display || "")}</td></tr>`).join("")}
+        </table></div>
+        <div class="toolbar" style="margin-top:10px">
+          <button id="prevBtn" ${offset === 0 ? "disabled" : ""}>Previous</button>
+          <button id="nextBtn" ${offset + PAGE >= total ? "disabled" : ""}>Next</button>
+          <span class="info">${offset + 1}–${Math.min(offset + PAGE, total)} of ${total}</span>
+        </div>` : `<div class="desc">No codes${filter ? " match the filter" : ""}.</div>`;
+      if ($("prevBtn")) $("prevBtn").onclick = () => { offset = Math.max(0, offset - PAGE); expand(); };
+      if ($("nextBtn")) $("nextBtn").onclick = () => { offset += PAGE; expand(); };
+      wireLinks();
+    } catch (e) {
+      $("xout").innerHTML = `<div class="error">${esc(e.message)}</div>`;
+    } finally {
+      $("expandBtn").disabled = false;
+    }
+  };
+  $("expandBtn").onclick = () => { offset = 0; expand(); };
+  // Expand at once when FENIX can do it itself: no filters, and every system part is a list of codes or a loaded CodeSystem.
+  const local = vs.compose && [...inc, ...exc].every((r) => !(r.filter && r.filter.length) &&
+    (!r.system || (r.concept && r.concept.length) || state.csUrls.has(r.system)));
+  if (local || !vs.compose) expand();
+  let t;
+  $("xq").oninput = () => { clearTimeout(t); t = setTimeout(() => { filter = $("xq").value.trim(); offset = 0; expand(); }, 300); };
+}
+
+function wireLinks() {
+  document.querySelectorAll("#detail a[data-cs]").forEach((a) => { a.onclick = () => openByUrl("CodeSystem", a.dataset.cs, a.dataset.version); });
+  document.querySelectorAll("#detail a[data-vs]").forEach((a) => { a.onclick = () => openByUrl("ValueSet", a.dataset.vs, a.dataset.version); });
+}
+
+// ── Wiring ──────────────────────────────────────────────────────────────
+document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => setType(b.dataset.type); });
+let qt;
+$("q").oninput = () => { clearTimeout(qt); qt = setTimeout(() => renderList(true), 120); };
+$("origin").onchange = () => renderList(true);
+window.addEventListener("hashchange", openFromHash);
+loadList();
+</script>
+</body>
+</html>

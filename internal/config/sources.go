@@ -19,6 +19,7 @@ import (
 //	_ "github.com/SanteonNL/fenix/internal/source/sqldb"
 //	_ "github.com/SanteonNL/fenix/internal/source/local"
 //	_ "github.com/SanteonNL/fenix/internal/source/sftp"
+//	_ "github.com/SanteonNL/fenix/internal/source/nza"
 func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath string, log zerolog.Logger) (source.Source, error) {
 	stagingDir := sc.StagingDir
 	if stagingDir == "" {
@@ -34,6 +35,15 @@ func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath st
 			"end_param":   ep.EndParam,
 			"id_field":    ep.IDField,
 		}
+	}
+
+	tablesRaw := make([]interface{}, len(sc.Tables))
+	for i, t := range sc.Tables {
+		tablesRaw[i] = map[string]interface{}{"table": t.Table, "puc": t.PUC, "version": t.Version}
+	}
+	cacheDir := sc.CacheDir
+	if cacheDir == "" {
+		cacheDir = filepath.Join(".cache", "sources", name)
 	}
 
 	configMap := map[string]interface{}{
@@ -52,6 +62,9 @@ func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath st
 		"remote_dir":        sc.RemoteDir,
 		"endpoints":         endpointsRaw,
 		"json_options":      sc.JSONOptions,
+		"tables":            tablesRaw,
+		"cache_dir":         resolvePath(repoRoot, cacheDir),
+		"url":               sc.URL,
 	}
 
 	return source.Build(sc.Type, name, configMap, log)

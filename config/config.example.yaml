@@ -24,6 +24,24 @@ sources:
   #   type: local
   #   dir: terminology                  # relative to the FENIX checkout, or absolute
   #   load: false                       # a local dir is loaded as data unless you say not to
+  # NZa code tables (dbc-pakket) from puc.overheid.nl, loaded into staging as nza_<table>. Not per
+  # patient: the API server turns them into CodeSystems once at start-up with
+  # queries/nza/conformance/codesystem.sql (CodeSystem read/search, $lookup, $validate-code, $expand).
+  # nza:
+  #   type: nza
+  #   tables:
+  #     - {table: typeringslijst, puc: PUC_789350_22, version: "20250501"}
+  #     - {table: zorgactiviteiten, puc: PUC_801981_22, version: "20251001"}
+  #   cache_dir: .cache/sources/nza     # default; downloaded zips are kept here
+  # A load skips a table that staging already holds at the configured puc and version.
+  # CIBG add-on geneesmiddelen (Farmatec, monthly): the indications as the CodeSystem
+  # http://farmatec.nl (queries/cibg/conformance/codesystem.sql). Each load checks the
+  # publications page and only loads a release that differs from the one in staging; the
+  # CodeSystem keeps the history of every release loaded (incl. the last 12 months online).
+  # cibg:
+  #   type: cibg
+  #   url: https://www.farmatec.nl/prijsvorming/add-on-geneesmiddelen-sluismiddelen/actuele-publicaties   # default
+  #   cache_dir: .cache/sources/cibg    # default; downloaded zips are kept here
 
   hix-test:
     type: sqlserver

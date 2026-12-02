@@ -155,6 +155,9 @@ func (s *Server) mountTools(mux *http.ServeMux) {
 	mux.HandleFunc("/api/conceptmaps", s.handleConceptMapsAPI)
 	mux.HandleFunc("/api/conceptmaps/", s.handleConceptMapsAPI)
 	mux.HandleFunc("/api/valuesets", s.handleValueSet)
+	mux.HandleFunc("/terminology", s.handleTerminologyUI)
+	mux.HandleFunc("/api/terminology", s.handleTerminologyList)
+	mux.HandleFunc("/api/terminology/resource", s.handleTerminologyResource)
 	if s.findingsDir != "" {
 		(&findingsAPI{dir: s.findingsDir, maps: s.conceptMapSvc, profile: s.profileService, defs: s.observationDefinitions}).mount(mux)
 	}

@@ -91,14 +91,23 @@ type EndpointConfig struct {
 	IDField    string `yaml:"id_field"`    // response field used as PK for upsert deduplication
 }
 
+// TableConfig is one pinned NZa table of a source of type nza (see internal/source/nza).
+type TableConfig struct {
+	Table   string `yaml:"table"`   // staging table suffix: <source>_<table>
+	PUC     string `yaml:"puc"`     // document identifier on puc.overheid.nl, e.g. PUC_789350_22
+	Version string `yaml:"version"` // file version, as in "... v20250501.zip"
+}
+
 // SourceConfig configures one external data source.
 // type: "luscii" calls the Luscii REST API; "local" reads files from a local directory;
 // "git" is a clone of a (possibly private) git repository, files only;
 // "sqldb" queries an external SQL database and loads results into staging;
-// "sftp" downloads CSV/JSON files from a remote SFTP server.
+// "sftp" downloads CSV/JSON files from a remote SFTP server;
+// "nza" downloads pinned NZa code tables (dbc-pakket) from puc.overheid.nl;
+// "cibg" downloads the latest add-on geneesmiddelen list (CIBG/Farmatec) when it is new.
 type SourceConfig struct {
-	Type             string                 `yaml:"type"`              // "luscii" | "local" | "sqldb" | "sftp"
-	BaseURL          string                 `yaml:"base_url"`          // luscii: REST base URL
+	Type             string                 `yaml:"type"`              // "luscii" | "local" | "sqldb" | "sftp" | "nza" | "cibg"
+	BaseURL          string                 `yaml:"base_url"`          // luscii: REST base URL; nza: download handler (default puc.overheid.nl)
 	APIKey           string                 `yaml:"api_key"`           // luscii: Bearer token
 	Dir              string                 `yaml:"dir"`               // local: directory containing data files (.json or .csv)
 	Delimiter        string                 `yaml:"delimiter"`         // local/csv/sftp: field delimiter, default ","
@@ -111,12 +120,13 @@ type SourceConfig struct {
 	RemoteDir        string                 `yaml:"remote_dir"`        // sftp: remote directory to download files from
 	Endpoints        []EndpointConfig       `yaml:"endpoints"`         // luscii: list of API endpoints to fetch
 	JSONOptions      map[string]interface{} `yaml:"json_options"`      // local/sftp: per-file JSON flattening config
-	URL              string                 `yaml:"url"`               // git: repository URL
+	URL              string                 `yaml:"url"`               // git: repository URL; cibg: publications page (default Farmatec actuele-publicaties)
 	Ref              string                 `yaml:"ref"`               // git: branch or tag; empty = remote default branch
 	TokenEnv         string                 `yaml:"token_env"`         // git: env var holding an access token (private repos)
-	CacheDir         string                 `yaml:"cache_dir"`         // git: checkout directory, default .cache/sources/<name>
+	CacheDir         string                 `yaml:"cache_dir"`         // git: checkout directory, default .cache/sources/<name>; nza, cibg: where downloaded zips are kept (same default)
 	Load             *bool                  `yaml:"load"`              // load into staging; default true, except for git. Set false for a local dir that only holds files
 	Pool             PoolConfig             `yaml:"pool"`              // sqldb: connection pool used when the FHIR API server queries this source directly (-data-source)
+	Tables           []TableConfig          `yaml:"tables"`            // nza: the pinned NZa tables, see internal/source/nza
 }
 
 // LoadsData reports whether the source is loaded into the staging database. Sources that only

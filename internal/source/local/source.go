@@ -176,10 +176,15 @@ func (s *Source) loadCSV(db *sqlx.DB, path, table string) error {
 		return err
 	}
 	defer f.Close()
+	return s.LoadCSV(db, f, filepath.Base(path), table)
+}
 
-	file := filepath.Base(path)
+// LoadCSV loads one CSV (header row first, the source's delimiter) from in into table, which is
+// dropped and created again. file only names the CSV in log lines and errors. Other source types
+// that obtain a CSV in another way (e.g. nza, from a downloaded zip) load it with this.
+func (s *Source) LoadCSV(db *sqlx.DB, in io.Reader, file, table string) error {
 	s.log.Info().Str("source", s.name).Str("table", table).Str("file", file).Msg("local: reading CSV")
-	r := csv.NewReader(bufio.NewReaderSize(f, 1<<20))
+	r := csv.NewReader(bufio.NewReaderSize(in, 1<<20))
 	r.Comma = s.delimiter
 	r.LazyQuotes = true
 	r.ReuseRecord = true
@@ -383,7 +388,7 @@ func recreate(db *sqlx.DB, table string, cols []string) error {
 	t := textType(db)
 	defs := make([]string, len(cols))
 	for i, c := range cols {
-		defs[i] = c + " " + t
+		defs[i] = quoted(c) + " " + t
 	}
 	_, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", quoted(table), strings.Join(defs, ", ")))
 	return err
@@ -392,8 +397,10 @@ func recreate(db *sqlx.DB, table string, cols []string) error {
 func insertRow(db execer, table string, cols []string, row map[string]interface{}) error {
 	placeholders := make([]string, len(cols))
 	vals := make([]interface{}, len(cols))
+	names := make([]string, len(cols))
 	for i, c := range cols {
 		placeholders[i] = "?"
+		names[i] = quoted(c)
 		if v := row[c]; v == nil {
 			vals[i] = nil
 		} else {
@@ -402,7 +409,7 @@ func insertRow(db execer, table string, cols []string, row map[string]interface{
 	}
 	sql := db.Rebind(fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		quoted(table),
-		strings.Join(cols, ", "),
+		strings.Join(names, ", "),
 		strings.Join(placeholders, ", ")))
 	_, err := db.Exec(sql, vals...)
 	return err
