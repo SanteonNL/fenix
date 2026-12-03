@@ -87,7 +87,7 @@ sources:
     host: "${ZBJ_SFTP_HOST}"       # e.g. <storage-account>.blob.core.windows.net
     port: 22
     username: "${ZBJ_SFTP_USER}"   # Azure format: <storage-account>.<container>.<local-user>
-    key_file: "C:\\Users\\t.hetterscheid\\.ssh\\zbj-test-svc-id_rsa"
+    key_file: "<path-to-private-key>"
     remote_dir: "/"
     delimiter: ";"
 
@@ -178,11 +178,16 @@ output:
   # one findings-<runID>.jsonl per run, separate from the application log. Meant for dashboards.
   # findings:
   #   dir: output/findings   # default: <local.dir>/findings (not archived or pruned with the runs)
-  #   profile:                # what the source delivered per element (values and counts); off by default\n  #     enabled: true\n  #     maxDistinct: 30        # list values only for elements with at most this many distinct values\n  #     skip: []               # elements never listed value by value (FHIR path or last segment, * and ? wildcards)\n  #   includeResources: false # true: keep the full resource of each example (shown on hover). Real data, not de-identified: only if the findings folder is as protected as the data
+  #   profile:                # what the source delivered per element (values and counts); off by default
+  #     enabled: true
+  #     maxDistinct: 30        # list values only for elements with at most this many distinct values
+  #     skip: []               # elements never listed value by value (FHIR path or last segment, * and ? wildcards)
+  #   includeResources: false # true: keep the full resource of each example (shown on hover). Real data: only if the findings folder is as protected as the data
+  # With deident.enabled the findings keep only rules, paths and counts: no ids, values or resources.
 
 # De-identification (internal/deident) — disabled by default. See
 # docs/fenix_architecture.md, "❻ De-identification".
 # deident:
 #   enabled: true
-#   rulesetFile: "config/deident/santeon-default.json"  # a resolved DeidentificationRuleset JSON file (deident.Resolve output)
+#   rulesetFile: ""                                     # a resolved DeidentificationRuleset JSON file (deident.Resolve output); empty: the built-in santeon-default
 #   keyEnv: "FENIX_DEIDENT_KEY"                          # env var holding the base64-encoded HMAC key; this is the default if omitted

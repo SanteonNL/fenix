@@ -40,13 +40,14 @@ type exportJob struct {
 	spoolDir  string             // where the NDJSON files are spooled
 	ownsSpool bool               // spoolDir is a temp folder of this job, removed with it
 
-	mu        sync.Mutex
-	state     string
-	progress  string            // human-readable, served as X-Progress while running
-	errMsg    string            // why it failed
-	errStatus int               // HTTP status to report for the failure
-	files     map[string]string // resourceType -> path of its NDJSON file (spooled to disk, not held in memory)
-	counts    map[string]int    // resourceType -> resource count
+	mu         sync.Mutex
+	state      string
+	progress   string            // human-readable, served as X-Progress while running
+	errMsg     string            // why it failed
+	errStatus  int               // HTTP status to report for the failure
+	finishedAt time.Time         // when the job turned complete or failed; zero while running
+	files      map[string]string // resourceType -> path of its NDJSON file (spooled to disk, not held in memory)
+	counts     map[string]int    // resourceType -> resource count
 }
 
 func (j *exportJob) setProgress(p string) {
@@ -60,6 +61,51 @@ func (j *exportJob) setProgress(p string) {
 func (j *exportJob) removeSpool() {
 	if j.ownsSpool {
 		_ = os.RemoveAll(j.spoolDir)
+	}
+}
+
+// A finished export, complete or failed, is kept this long after it finished,
+// then forgotten and its temp spool removed, as a DELETE on its status URL
+// would. The completed manifest announces the moment in its Expires header.
+const exportRetention = 24 * time.Hour
+
+// exportExpiryInterval is how often finished exports are checked for expiry.
+const exportExpiryInterval = time.Hour
+
+// startExportExpiry starts, once per server, the background check that
+// removes expired exports. It starts with the first export, so a server that
+// never exports runs no ticker.
+func (s *Server) startExportExpiry() {
+	s.exportExpiryOnce.Do(func() {
+		go func() {
+			for now := range time.Tick(exportExpiryInterval) {
+				s.removeExpiredExports(now)
+			}
+		}()
+	})
+}
+
+// removeExpiredExports forgets every export that finished more than
+// exportRetention before now and removes its temp spool. Running exports stay.
+func (s *Server) removeExpiredExports(now time.Time) {
+	s.exportsMu.Lock()
+	var expired []*exportJob
+	for id, job := range s.exports {
+		job.mu.Lock()
+		isExpired := job.state != exportRunning && now.Sub(job.finishedAt) > exportRetention
+		job.mu.Unlock()
+		if isExpired {
+			delete(s.exports, id)
+			expired = append(expired, job)
+		}
+	}
+	s.exportsMu.Unlock()
+
+	for _, job := range expired {
+		job.removeSpool()
+	}
+	if len(expired) > 0 {
+		s.log.Info().Int("exports", len(expired)).Msg("Removed expired export jobs")
 	}
 }
 
@@ -107,7 +153,17 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 		return
 	}
 
-	rawType := r.URL.Query().Get("_type")
+	// _typeFilter may repeat (its filters are alternatives); a repeated _type
+	// or _elements would otherwise lose every value after the first.
+	query := r.URL.Query()
+	for _, name := range []string{"_type", "_elements"} {
+		if len(query[name]) > 1 {
+			fhirError(w, repeatedSearchParamError{parameter: name}.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	rawType := query.Get("_type")
 	if rawType == "" {
 		fhirError(w, `_type is required, e.g. "?_type=Patient,Observation"`, http.StatusBadRequest)
 		return
@@ -119,8 +175,8 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 			return
 		}
 	}
-	elementsByType := parseElements(r.URL.Query().Get("_elements"))
-	typeFilters, err := parseTypeFilters(r.URL.Query()["_typeFilter"])
+	elementsByType := parseElements(query.Get("_elements"))
+	typeFilters, err := parseTypeFilters(query["_typeFilter"])
 	if err != nil {
 		fhirError(w, fmt.Sprintf("invalid _typeFilter: %v", err), http.StatusBadRequest)
 		return
@@ -153,7 +209,7 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 	membersSQL, err := groupMembersSQL(s, group)
 	if err != nil {
 		s.log.Error().Err(err).Str("groupId", groupID).Msg("Failed to build Group members query for export")
-		fhirError(w, fmt.Sprintf("failed to resolve group members: %v", err), http.StatusInternalServerError)
+		fhirError(w, fmt.Sprintf("failed to resolve group members: %v", err), searchErrorStatus(err))
 		return
 	}
 
@@ -225,6 +281,7 @@ func (s *Server) handleGroupExport(w http.ResponseWriter, r *http.Request, group
 	s.exports[job.id] = job
 	s.exportsMu.Unlock()
 
+	s.startExportExpiry()
 	go s.runExport(ctx, job, req)
 
 	w.Header().Set("Content-Location", "/r4/$export-status/"+job.id)
@@ -246,7 +303,7 @@ func (s *Server) runExport(ctx context.Context, job *exportJob, req exportReques
 	fail := func(status int, err error) {
 		job.removeSpool()
 		job.mu.Lock()
-		job.state, job.errMsg, job.errStatus = exportFailed, err.Error(), status
+		job.state, job.errMsg, job.errStatus, job.finishedAt = exportFailed, err.Error(), status, time.Now()
 		job.mu.Unlock()
 		s.log.Error().Err(err).Str("jobId", job.id).Str("groupId", job.groupID).Msg("Export failed")
 	}
@@ -318,7 +375,7 @@ func (s *Server) runExport(ctx context.Context, job *exportJob, req exportReques
 	}
 
 	job.mu.Lock()
-	job.state, job.progress = exportComplete, "complete"
+	job.state, job.progress, job.finishedAt = exportComplete, "complete", time.Now()
 	job.mu.Unlock()
 
 	s.log.Info().
@@ -441,7 +498,7 @@ func (s *Server) handleExportStatus(w http.ResponseWriter, r *http.Request, jobI
 	}
 
 	job.mu.Lock()
-	state, progress, errMsg, errStatus := job.state, job.progress, job.errMsg, job.errStatus
+	state, progress, errMsg, errStatus, finishedAt := job.state, job.progress, job.errMsg, job.errStatus, job.finishedAt
 	files := make(map[string]string, len(job.files))
 	for k, v := range job.files {
 		files[k] = v
@@ -491,6 +548,8 @@ func (s *Server) handleExportStatus(w http.ResponseWriter, r *http.Request, jobI
 	// application/fhir+json (see fhirError, handleSearch) — because the
 	// manifest isn't itself a FHIR resource.
 	w.Header().Set("Content-Type", "application/json")
+	// The Bulk Data Access IG lets a server say when the files stop being available.
+	w.Header().Set("Expires", finishedAt.Add(exportRetention).UTC().Format(http.TimeFormat))
 	if err := json.NewEncoder(w).Encode(manifest); err != nil {
 		s.log.Error().Err(err).Msg("Failed to encode export manifest")
 	}
@@ -575,10 +634,10 @@ func parseTypeFilters(raw []string) (map[string][]map[string]string, error) {
 		return nil, nil
 	}
 	out := make(map[string][]map[string]string, len(raw))
-	for _, filter := range raw {
+	for position, filter := range raw {
 		resourceType, params, err := parseMemberFilter(filter)
 		if err != nil {
-			return nil, fmt.Errorf("%q: %w", filter, err)
+			return nil, fmt.Errorf("filter %d: %w", position+1, err)
 		}
 		out[resourceType] = append(out[resourceType], params)
 	}

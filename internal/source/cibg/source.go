@@ -60,6 +60,22 @@ import (
 // DefaultURL is Farmatec's page with the current add-on publications.
 const DefaultURL = "https://www.farmatec.nl/prijsvorming/add-on-geneesmiddelen-sluismiddelen/actuele-publicaties"
 
+// maxDownloadBytes caps a download and a file unpacked from a zip. A release is a few
+// megabytes; anything near the cap is not one, and reading on would only fill memory.
+const maxDownloadBytes = 100 << 20
+
+// readLimited reads all of reader, or fails once it holds more than maxDownloadBytes.
+func readLimited(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, maxDownloadBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxDownloadBytes {
+		return nil, fmt.Errorf("larger than the limit of %d bytes", maxDownloadBytes)
+	}
+	return data, nil
+}
+
 // Release is one monthly add-on publication.
 type Release struct {
 	Slug      string // document slug, e.g. excel-bestand-add-on-gs-december-2026
@@ -293,7 +309,11 @@ func (s *Source) get(ctx context.Context, u string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("get %s: HTTP %d", u, resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	body, err := readLimited(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", u, err)
+	}
+	return body, nil
 }
 
 func resolve(base, ref string) string {
@@ -336,7 +356,7 @@ func tableInZip(data []byte) ([][]string, string, error) {
 		return nil, "", err
 	}
 	defer rc.Close()
-	book, err := io.ReadAll(rc)
+	book, err := readLimited(rc)
 	if err != nil {
 		return nil, "", err
 	}
@@ -354,7 +374,7 @@ func datasetIndications(f *zip.File) ([][]string, string, error) {
 		return nil, "", err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(rc)
+	data, err := readLimited(rc)
 	if err != nil {
 		return nil, "", err
 	}

@@ -116,7 +116,7 @@ sources:
     host: "${ZBJ_SFTP_HOST}"       # e.g. <storage-account>.blob.core.windows.net
     port: 22
     username: "${ZBJ_SFTP_USER}"   # Azure format: <storage-account>.<container>.<local-user>
-    key_file: "C:\\Users\\t.hetterscheid\\.ssh\\zbj-test-svc-id_rsa"
+    key_file: "<path-to-private-key>"
     remote_dir: "/"
     delimiter: ";"
 
@@ -195,5 +195,5 @@ output:
 # docs/fenix_architecture.md, "❻ De-identification".
 # deident:
 #   enabled: true
-#   rulesetFile: "config/deident/santeon-default.json"  # a resolved DeidentificationRuleset JSON file (deident.Resolve output)
+#   rulesetFile: ""                                     # a resolved DeidentificationRuleset JSON file (deident.Resolve output); empty: the built-in santeon-default
 #   keyEnv: "FENIX_DEIDENT_KEY"                          # env var holding the base64-encoded HMAC key; this is the default if omitted

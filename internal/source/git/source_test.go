@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -85,5 +86,31 @@ func TestMissingTokenEnvIsAnError(t *testing.T) {
 	s := New("q", "https://example.invalid/x.git", "", "FENIX_TEST_UNSET_TOKEN", filepath.Join(t.TempDir(), "c"), zerolog.Nop())
 	if _, err := s.Dir(context.Background()); err == nil {
 		t.Fatal("expected error for unset token env")
+	}
+}
+
+func TestDirRejectsOptionLikeArgumentsAndCredentials(t *testing.T) {
+	cases := []struct {
+		name, url, ref string
+	}{
+		{"url starting with a dash", "--upload-pack=touch x", ""},
+		{"ref starting with a dash", "https://example.org/repo.git", "--upload-pack=touch x"},
+		{"user and password in the url", "https://user:secret-password@example.org/repo.git", ""},
+		{"token as user in an https url", "https://secret-token@example.org/repo.git", ""},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			cache := filepath.Join(t.TempDir(), "cache")
+			_, err := New("q", testCase.url, testCase.ref, "", cache, zerolog.Nop()).Dir(context.Background())
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "upload-pack") {
+				t.Errorf("error repeats the url or ref: %v", err)
+			}
+			if _, statErr := os.Stat(cache); statErr == nil {
+				t.Error("git ran despite the invalid url or ref")
+			}
+		})
 	}
 }

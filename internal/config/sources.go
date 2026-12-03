@@ -20,6 +20,9 @@ import (
 //	_ "github.com/SanteonNL/fenix/internal/source/local"
 //	_ "github.com/SanteonNL/fenix/internal/source/sftp"
 //	_ "github.com/SanteonNL/fenix/internal/source/nza"
+//	_ "github.com/SanteonNL/fenix/internal/source/cibg"
+//
+// Type git is not in the registry: it only holds files (see SourceConfig.dir).
 func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath string, log zerolog.Logger) (source.Source, error) {
 	stagingDir := sc.StagingDir
 	if stagingDir == "" {

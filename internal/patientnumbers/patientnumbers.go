@@ -30,8 +30,8 @@ type Registry struct {
 
 // NewRegistry builds a Registry from the rows of the patient-number query:
 // number, replaced_by (empty = the number is active) and optionally
-// test_patient ("true"/"1"/"yes"). A cycle (bad source data) is broken by
-// treating the number where the cycle closes as the active one.
+// test_patient ("true"/"1"/"yes"). A cycle (bad source data) is broken at
+// one point: the smallest number in the cycle is the active one.
 func NewRegistry(rows [][]string) *Registry {
 	m := &Registry{replacedBy: make(map[string]string, len(rows)), numbers: map[string][]string{}, test: map[string]bool{}}
 	known := map[string]struct{}{}
@@ -77,23 +77,39 @@ func (m *Registry) Excluded(id string) bool {
 }
 
 // ActiveNumber follows the replaced_by chain from id to the active number. A number
-// the map doesn't know is its own active number.
+// the map doesn't know is its own active number. A chain that ends in a cycle
+// resolves to the smallest number in that cycle, so every number of the
+// patient, wherever it enters the cycle, gets the same active number.
 func (m *Registry) ActiveNumber(id string) string {
 	if m == nil {
 		return id
 	}
-	seen := map[string]struct{}{id: {}}
+	pathPositions := map[string]int{id: 0}
+	path := []string{id}
 	for {
 		next, ok := m.replacedBy[id]
 		if !ok {
 			return id
 		}
-		if _, loop := seen[next]; loop {
-			return id
+		if cycleStart, loop := pathPositions[next]; loop {
+			return smallestNumber(path[cycleStart:])
 		}
-		seen[next] = struct{}{}
+		pathPositions[next] = len(path)
+		path = append(path, next)
 		id = next
 	}
+}
+
+// smallestNumber returns the lexicographically smallest of numbers, which must
+// not be empty.
+func smallestNumber(numbers []string) string {
+	smallest := numbers[0]
+	for _, number := range numbers[1:] {
+		if number < smallest {
+			smallest = number
+		}
+	}
+	return smallest
 }
 
 // WithOldNumbers returns the sorted, de-duplicated numbers of every patient in ids:

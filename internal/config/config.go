@@ -61,12 +61,11 @@ type DirRef struct {
 }
 
 // DeidentConfig configures de-identification of FHIR output (internal/deident).
-// Disabled by default: until RulesetFile points at a real resolved
-// DeidentificationRuleset JSON file, both the CLI batch path and the live
-// server run exactly as they do today.
+// Disabled by default: until Enabled is set, both the CLI batch path and the
+// live server write the output as it is.
 type DeidentConfig struct {
 	Enabled     bool   `yaml:"enabled"`
-	RulesetFile string `yaml:"rulesetFile"` // path to a resolved (deident.Resolve output) DeidentificationRuleset JSON file
+	RulesetFile string `yaml:"rulesetFile"` // path to a resolved (deident.Resolve output) DeidentificationRuleset JSON file; empty: the embedded santeon-default
 	KeyEnv      string `yaml:"keyEnv"`      // env var holding the base64-encoded HMAC key; defaults to FENIX_DEIDENT_KEY
 }
 
@@ -106,7 +105,7 @@ type TableConfig struct {
 // "nza" downloads pinned NZa code tables (dbc-pakket) from puc.overheid.nl;
 // "cibg" downloads the latest add-on geneesmiddelen list (CIBG/Farmatec) when it is new.
 type SourceConfig struct {
-	Type             string                 `yaml:"type"`              // "luscii" | "local" | "sqldb" | "sftp" | "nza" | "cibg"
+	Type             string                 `yaml:"type"`              // "luscii" | "local" | "git" | "sqldb" | "sftp" | "nza" | "cibg"
 	BaseURL          string                 `yaml:"base_url"`          // luscii: REST base URL; nza: download handler (default puc.overheid.nl)
 	APIKey           string                 `yaml:"api_key"`           // luscii: Bearer token
 	Dir              string                 `yaml:"dir"`               // local: directory containing data files (.json or .csv)

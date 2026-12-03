@@ -3,11 +3,14 @@ package fhirserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -58,6 +61,8 @@ type Server struct {
 
 	exportsMu sync.RWMutex
 	exports   map[string]*exportJob // $export jobs kicked off via POST /r4/Group/{id}/$export, keyed by job id
+
+	exportExpiryOnce sync.Once // starts the removal of expired exports (see startExportExpiry)
 
 	// exportGate, when set, is called as an export run starts; tests use it to
 	// hold a run while they look at its in-progress state.
@@ -245,14 +250,63 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Collect FHIR search parameters from the query string
-	fhirParams := make(map[string]string)
-	for k, vals := range r.URL.Query() {
-		if len(vals) > 0 {
-			fhirParams[k] = vals[0]
-		}
+	fhirParams, err := singleValuedParams(r.URL.Query())
+	if err != nil {
+		fhirError(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
+	switch {
+	case len(segments) == 1 || (len(segments) == 2 && segments[1] == ""):
+		s.serveSearch(w, r, resourceType, fhirParams)
+	case len(segments) == 2:
+		s.serveRead(r.Context(), w, resourceType, segments[1], fhirParams)
+	default:
+		fhirError(w, "not found", http.StatusNotFound)
+	}
+}
+
+// repeatedSearchParamError refuses a parameter given more than once. FENIX
+// reads one value per parameter, so honouring only the first of
+// "date=ge2020&date=le2021" would release more than was asked for. It names
+// the parameter only, never its values.
+type repeatedSearchParamError struct {
+	parameter string
+}
+
+func (e repeatedSearchParamError) Error() string {
+	return fmt.Sprintf("parameter %q is given more than once; combine the values in one parameter where FHIR allows it", e.parameter)
+}
+
+// singleValuedParams turns a query string into one value per parameter,
+// refusing a parameter that is repeated.
+func singleValuedParams(query url.Values) (map[string]string, error) {
+	params := make(map[string]string, len(query))
+	for _, name := range slices.Sorted(maps.Keys(query)) {
+		values := query[name]
+		if len(values) > 1 {
+			return nil, repeatedSearchParamError{parameter: name}
+		}
+		if len(values) == 1 {
+			params[name] = values[0]
+		}
+	}
+	return params, nil
+}
+
+// searchErrorStatus is the HTTP status for a failed search: 400 when the
+// request itself is refused, 500 for anything else.
+func searchErrorStatus(err error) int {
+	var unsupported unsupportedSearchParamError
+	var repeated repeatedSearchParamError
+	if errors.As(err, &unsupported) || errors.As(err, &repeated) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
+}
+
+// serveSearch answers GET /r4/{resourceType}?<params> with a searchset Bundle.
+func (s *Server) serveSearch(w http.ResponseWriter, r *http.Request, resourceType string, fhirParams map[string]string) {
 	// _count / _offset page the result; they are not search params, so they
 	// must not reach the query compiler or the in-Go param filter.
 	count, offset, err := parsePaging(fhirParams)
@@ -271,51 +325,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Strs("params", slices.Sorted(maps.Keys(fhirParams))).
 		Msg("FHIR search request")
 
-	var (
-		resources []interface{}
-		found     bool
-		total     int
-	)
-	// DSG patient-number strategy: a search for one patient also looks under
-	// that patient's old numbers, and old numbers lead to the one active number.
-	pm, err := s.patientNumbers(r.Context())
-	if err != nil {
-		s.log.Error().Err(err).Msg("Failed to load patient numbers")
-		fhirError(w, fmt.Sprintf("failed to load patient numbers: %v", err), http.StatusInternalServerError)
-		return
-	}
-	if searches := patientSearches(pm, resourceType, fhirParams); len(searches) > 1 {
-		for _, p := range searches {
-			var part []interface{}
-			var partFound bool
-			part, partFound, err = s.searchContext(r.Context(), resourceType, p)
-			if err != nil {
-				break
-			}
-			found = found || partFound
-			resources = append(resources, part...)
-		}
-		resources = pm.UseActiveNumber(resources)
-		total = len(resources)
-		if count > 0 {
-			resources = slicePage(resources, offset, count)
-		}
-	} else {
-		if count > 0 {
-			resources, total, found, err = s.searchPage(r.Context(), resourceType, fhirParams, offset, count)
-		} else {
-			resources, found, err = s.searchContext(r.Context(), resourceType, fhirParams)
-		}
-		if err == nil {
-			resources = pm.UseActiveNumber(resources)
-			if count == 0 {
-				total = len(resources) // dropped old-number Patients no longer count
-			}
-		}
-	}
+	resources, total, found, err := s.findResources(r.Context(), resourceType, fhirParams, offset, count)
 	if err != nil {
 		s.log.Error().Err(err).Str("resourceType", resourceType).Msg("FHIR search failed")
-		fhirError(w, err.Error(), http.StatusInternalServerError)
+		fhirError(w, err.Error(), searchErrorStatus(err))
 		return
 	}
 	if !found {
@@ -323,17 +336,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	declaredElements := splitElements(fhirParams["_elements"])
-	if s.deidentRuleset != nil {
-		if err := s.deidentify(resourceType, resources, declaredElements); err != nil {
-			s.log.Error().Err(err).Str("resourceType", resourceType).Msg("De-identification failed")
-			fhirError(w, fmt.Sprintf("de-identification failed: %v", err), http.StatusUnprocessableEntity)
-			return
-		}
+	resources, err = s.releaseResources(resourceType, resources, splitElements(fhirParams["_elements"]))
+	if err != nil {
+		s.log.Error().Err(err).Str("resourceType", resourceType).Msg("De-identification failed")
+		fhirError(w, fmt.Sprintf("de-identification failed: %v", err), http.StatusUnprocessableEntity)
+		return
 	}
-	// De-identification only checks and transforms the elements _elements
-	// asks for, so the rest must go: trimming is what releases only those.
-	resources = trimElements(resourceType, resources, declaredElements)
 
 	// Wrap in a FHIR Bundle (searchset)
 	entries := make([]map[string]interface{}, len(resources))
@@ -354,6 +362,124 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(bundle); err != nil {
 		s.log.Error().Err(err).Msg("Failed to encode bundle")
 	}
+}
+
+// readParams are the query parameters a read (GET /r4/{resourceType}/{id}) accepts.
+var readParams = map[string]bool{"_elements": true}
+
+// serveRead answers GET /r4/{resourceType}/{id} with that one resource, or a
+// 404. It is a search on _id, so it is narrowed, de-identified and trimmed
+// exactly like a search.
+func (s *Server) serveRead(ctx context.Context, w http.ResponseWriter, resourceType, id string, queryParams map[string]string) {
+	for name := range queryParams {
+		if !readParams[name] {
+			fhirError(w, fmt.Sprintf("parameter %q is not supported on a read", name), http.StatusBadRequest)
+			return
+		}
+	}
+	if !resourceIDPattern.MatchString(id) {
+		fhirError(w, "the resource id is not a valid FHIR id", http.StatusBadRequest)
+		return
+	}
+	fhirParams := maps.Clone(queryParams)
+	fhirParams[resourceIDParam] = id
+
+	s.log.Info().
+		Str("resourceType", resourceType).
+		Str("source", s.source).
+		Msg("FHIR read request")
+
+	resources, _, found, err := s.findResources(ctx, resourceType, fhirParams, 0, 0)
+	if err != nil {
+		s.log.Error().Err(err).Str("resourceType", resourceType).Msg("FHIR read failed")
+		fhirError(w, err.Error(), searchErrorStatus(err))
+		return
+	}
+	if !found {
+		fhirError(w, fmt.Sprintf("no queries configured for resource type %q in source %q", resourceType, s.source), http.StatusNotFound)
+		return
+	}
+	switch len(resources) {
+	case 0:
+		fhirError(w, fmt.Sprintf("%s not found", resourceType), http.StatusNotFound)
+		return
+	case 1:
+	default:
+		s.log.Error().Str("resourceType", resourceType).Int("matches", len(resources)).Msg("FHIR read matched more than one resource")
+		fhirError(w, "the id matches more than one resource", http.StatusInternalServerError)
+		return
+	}
+
+	resources, err = s.releaseResources(resourceType, resources, splitElements(fhirParams["_elements"]))
+	if err != nil {
+		s.log.Error().Err(err).Str("resourceType", resourceType).Msg("De-identification failed")
+		fhirError(w, fmt.Sprintf("de-identification failed: %v", err), http.StatusUnprocessableEntity)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/fhir+json")
+	if err := json.NewEncoder(w).Encode(resources[0]); err != nil {
+		s.log.Error().Err(err).Msg("Failed to encode resource")
+	}
+}
+
+// resourceIDPattern is the FHIR id datatype. Holding a read to it also keeps
+// the id a single token value: it cannot carry a ',' or '|' that would turn
+// the _id search into several values or a system|code pair.
+var resourceIDPattern = regexp.MustCompile(`^[A-Za-z0-9\-.]{1,64}$`)
+
+// findResources runs a search for one page (count > 0) or the whole result,
+// following the DSG patient-number strategy: a search for one patient also
+// looks under that patient's old numbers, and old numbers lead to the one
+// active number. total is the number of matches over all pages.
+func (s *Server) findResources(ctx context.Context, resourceType string, fhirParams map[string]string, offset, count int) (resources []interface{}, total int, found bool, err error) {
+	patientNumbers, err := s.patientNumbers(ctx)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("failed to load patient numbers: %w", err)
+	}
+	searches := patientSearches(patientNumbers, resourceType, fhirParams)
+	if len(searches) <= 1 {
+		if count > 0 {
+			resources, total, found, err = s.searchPage(ctx, resourceType, fhirParams, offset, count)
+		} else {
+			resources, found, err = s.searchContext(ctx, resourceType, fhirParams)
+		}
+		if err != nil {
+			return nil, 0, found, err
+		}
+		resources = patientNumbers.UseActiveNumber(resources)
+		if count == 0 {
+			total = len(resources) // dropped old-number Patients no longer count
+		}
+		return resources, total, found, nil
+	}
+	for _, params := range searches {
+		part, partFound, err := s.searchContext(ctx, resourceType, params)
+		if err != nil {
+			return nil, 0, found, err
+		}
+		found = found || partFound
+		resources = append(resources, part...)
+	}
+	resources = patientNumbers.UseActiveNumber(resources)
+	total = len(resources)
+	if count > 0 {
+		resources = slicePage(resources, offset, count)
+	}
+	return resources, total, found, nil
+}
+
+// releaseResources de-identifies resources when de-identification is
+// configured, then trims them to the declared elements.
+func (s *Server) releaseResources(resourceType string, resources []interface{}, declaredElements []string) ([]interface{}, error) {
+	if s.deidentRuleset != nil {
+		if err := s.deidentify(resourceType, resources, declaredElements); err != nil {
+			return nil, err
+		}
+	}
+	// De-identification only checks and transforms the elements _elements
+	// asks for, so the rest must go: trimming is what releases only those.
+	return trimElements(resourceType, resources, declaredElements), nil
 }
 
 // search compiles SQL for (resourceType, fhirParams) against s.source/s.groupID
@@ -418,7 +544,7 @@ func (s *Server) splitCodeParams(resourceType string, fhirParams map[string]stri
 func (s *Server) searchInGroup(ctx context.Context, resourceType string, fhirParams map[string]string, o searchOpts) (resources []interface{}, found bool, err error) {
 	sqlParams, inGo := fhirParams, map[string]bool(nil)
 	if o.codesInGo {
-		if err := s.checkSearchParams(fhirParams); err != nil { // the Go-only params are checked too
+		if err := s.checkSearchParams(resourceType, fhirParams); err != nil { // the Go-only params are checked too
 			return nil, false, err
 		}
 		sqlParams, inGo = s.splitCodeParams(resourceType, fhirParams)
@@ -446,7 +572,7 @@ func (s *Server) searchInGroup(ctx context.Context, resourceType string, fhirPar
 
 // render compiles the queries for (resourceType, fhirParams), restricted to membersSQL when set.
 func (s *Server) render(resourceType string, fhirParams map[string]string, membersSQL string) ([]querycompiler.RenderedQuery, error) {
-	if err := s.checkSearchParams(fhirParams); err != nil {
+	if err := s.checkSearchParams(resourceType, fhirParams); err != nil {
 		return nil, err
 	}
 	var rendered []querycompiler.RenderedQuery
@@ -642,9 +768,14 @@ func (s *Server) deidentify(resourceType string, resources []interface{}, declar
 // as they are.
 func (s *Server) deidentifyWithRunID(resources []interface{}, elements map[string][]string, runID string) error {
 	deidResources := make([]deident.Resource, len(resources))
-	for i, r := range resources {
-		rt, val, _ := converter.Unwrap(r)
-		deidResources[i] = deident.Resource{Type: rt, Value: val}
+	for i, resource := range resources {
+		resourceType, value, typed := converter.Unwrap(resource)
+		if !typed {
+			// Only the converter's typed resources are known to be checked
+			// against the ruleset as a whole; anything else is refused, not released.
+			return fmt.Errorf("resource %d of %d is not a typed FHIR resource and cannot be de-identified", i+1, len(resources))
+		}
+		deidResources[i] = deident.Resource{Type: resourceType, Value: value}
 	}
 
 	ctx := deident.RunContext{Key: s.deidentKey, RunID: runID}

@@ -177,6 +177,13 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		fhirError(w, fmt.Sprintf("invalid Group resource: %v", err), http.StatusBadRequest)
 		return
 	}
+	// A malformed member-filter is refused now rather than on every read or export.
+	for position, filter := range extractMemberFilters(&group) {
+		if _, _, err := parseMemberFilter(filter); err != nil {
+			fhirError(w, fmt.Sprintf("invalid member-filter %d: %v", position+1, err), http.StatusBadRequest)
+			return
+		}
+	}
 
 	// The id the client gave (sb-ibd-cohort, as the sim-on-fhir IG generates
 	// it) links the Group to a dataset of the loaded packages before the server
@@ -235,7 +242,7 @@ func (s *Server) handleGroupRead(w http.ResponseWriter, id string) {
 	members, err := resolveGroupMembers(s, stored)
 	if err != nil {
 		s.log.Error().Err(err).Str("groupId", id).Msg("Failed to resolve Group members")
-		fhirError(w, fmt.Sprintf("failed to resolve group members: %v", err), http.StatusInternalServerError)
+		fhirError(w, fmt.Sprintf("failed to resolve group members: %v", err), searchErrorStatus(err))
 		return
 	}
 
@@ -303,13 +310,13 @@ func groupMembersSQL(s groupMembersResolver, group *fhir.Group) (string, error) 
 	for i, filter := range filters {
 		resourceType, params, err := parseMemberFilter(filter)
 		if err != nil {
-			return "", fmt.Errorf("invalid member-filter %q: %w", filter, err)
+			return "", fmt.Errorf("invalid member-filter %d: %w", i+1, err)
 		}
 		cf := querycompiler.GroupFilter{ResourceType: resourceType, Params: params}
 		if !s.pushedDown(resourceType, params) {
 			ids, err := s.matchingPatients(resourceType, params)
 			if err != nil {
-				return "", fmt.Errorf("resolving member-filter %q: %w", filter, err)
+				return "", fmt.Errorf("resolving member-filter %d (%s): %w", i+1, resourceType, err)
 			}
 			cf.Static, cf.PatientIDs = true, ids
 		}
@@ -424,13 +431,12 @@ func parseMemberFilter(filter string) (resourceType string, params map[string]st
 
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid query string: %w", err)
+		// The parse error quotes the malformed part of the query, which may be a value.
+		return "", nil, fmt.Errorf("invalid query string")
 	}
-	params = make(map[string]string, len(values))
-	for k, v := range values {
-		if len(v) > 0 {
-			params[k] = v[0]
-		}
+	params, err = singleValuedParams(values)
+	if err != nil {
+		return "", nil, err
 	}
 	return resourceType, params, nil
 }

@@ -4,7 +4,7 @@
 # Usage: Rscript setup_db.R
 #   Generates output/fhir.duckdb ready for analysis.
 
-.libPaths(c("C:/Users/t.hetterscheid/R/library", .libPaths()))
+.libPaths(c("~/R/library", .libPaths()))
 
 library(DBI)
 library(duckdb)

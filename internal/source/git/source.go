@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,9 @@ func New(name, url, ref, tokenEnv, cacheDir string, log zerolog.Logger) *Source 
 // remote cannot be reached but a previous checkout exists, the stale checkout
 // is used (with a warning) so an offline run still works.
 func (s *Source) Dir(ctx context.Context) (string, error) {
+	if err := s.validate(); err != nil {
+		return "", fmt.Errorf("git source %q: %w", s.name, err)
+	}
 	if _, err := os.Stat(filepath.Join(s.cacheDir, ".git")); err != nil {
 		if err := os.MkdirAll(filepath.Dir(s.cacheDir), 0o755); err != nil {
 			return "", fmt.Errorf("git source %q: %w", s.name, err)
@@ -42,7 +46,7 @@ func (s *Source) Dir(ctx context.Context) (string, error) {
 		if s.ref != "" {
 			args = append(args, "--branch", s.ref)
 		}
-		args = append(args, s.url, s.cacheDir)
+		args = append(args, "--", s.url, s.cacheDir)
 		if err := s.git(ctx, "", args...); err != nil {
 			return "", fmt.Errorf("git source %q: clone: %w", s.name, err)
 		}
@@ -54,7 +58,7 @@ func (s *Source) Dir(ctx context.Context) (string, error) {
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if err := s.git(ctx, s.cacheDir, "fetch", "--depth", "1", "origin", ref); err != nil {
+	if err := s.git(ctx, s.cacheDir, "fetch", "--depth", "1", "--", "origin", ref); err != nil {
 		s.log.Warn().Err(err).Str("source", s.name).Msg("git: fetch failed, using existing checkout")
 		return s.cacheDir, nil
 	}
@@ -63,6 +67,26 @@ func (s *Source) Dir(ctx context.Context) (string, error) {
 	}
 	s.log.Info().Str("source", s.name).Str("dir", s.cacheDir).Msg("git: updated")
 	return s.cacheDir, nil
+}
+
+// validate rejects a url or ref git would read as an option, and a url with
+// credentials in it: those belong in token_env. The errors do not repeat the
+// url, so a credential in it stays out of logs.
+func (s *Source) validate() error {
+	if strings.HasPrefix(s.url, "-") {
+		return fmt.Errorf("url must not start with '-'")
+	}
+	if strings.HasPrefix(s.ref, "-") {
+		return fmt.Errorf("ref must not start with '-'")
+	}
+	if parsedURL, err := url.Parse(s.url); err == nil && parsedURL.User != nil {
+		_, hasPassword := parsedURL.User.Password()
+		isHTTP := parsedURL.Scheme == "http" || parsedURL.Scheme == "https"
+		if hasPassword || isHTTP {
+			return fmt.Errorf("url must not contain credentials; set token_env instead")
+		}
+	}
+	return nil
 }
 
 // git runs one git command. The token is passed through GIT_CONFIG_* env vars

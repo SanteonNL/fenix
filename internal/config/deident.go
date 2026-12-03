@@ -10,9 +10,12 @@ import (
 )
 
 // LoadDeidentRuleset reads and validates a resolved DeidentificationRuleset
-// JSON file (the output of deident.Resolve, or the embedded santeon-default
-// used as-is) from path.
+// JSON file (the output of deident.Resolve) from path. An empty path gives the
+// santeon-default ruleset embedded in internal/deident.
 func LoadDeidentRuleset(path string) (deident.Ruleset, error) {
+	if path == "" {
+		return deident.DefaultRuleset()
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return deident.Ruleset{}, fmt.Errorf("read deident ruleset file %s: %w", path, err)

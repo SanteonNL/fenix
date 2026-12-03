@@ -2,6 +2,9 @@ package fhirserver
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/SanteonNL/fenix/internal/conformance"
@@ -63,6 +66,9 @@ type filterDeps struct {
 	chain  chainFunc           // chained reference params
 }
 
+// resourceIDParam is the search parameter matching a resource's logical id.
+const resourceIDParam = "_id"
+
 // valueSetModifiers are the token modifiers evaluated against a ValueSet.
 var valueSetModifiers = map[string]bool{"in": true, "not-in": true}
 
@@ -101,11 +107,55 @@ func unwiredMatchers(resourceType string, fhirParams map[string]string, pushed m
 			continue // not a known search param for this resource — leave unfiltered
 		}
 		if modifier != "" && !(paramType == "token" && valueSetModifiers[modifier]) {
-			continue // a modifier FENIX does not evaluate — leave unfiltered, as before
+			continue // refused before the search runs (see unsupportedModifierParam)
+		}
+		if base == resourceIDParam {
+			// _id is defined on Resource ("Resource.id"), which the lookup cannot
+			// map to a field of resourceType, so it falls back to the code itself.
+			field = "id"
 		}
 		matchers = append(matchers, paramMatcher{field: field, paramType: paramType, value: value, modifier: modifier})
 	}
 	return matchers
+}
+
+// unsupportedSearchParamError refuses a search parameter whose modifier FENIX
+// neither pushes down into SQL nor evaluates in Go: ignoring it would match
+// every resource and release more data than was asked for. It names the
+// parameter only, never its value, which may identify a patient.
+type unsupportedSearchParamError struct {
+	parameter string
+}
+
+func (e unsupportedSearchParamError) Error() string {
+	return fmt.Sprintf("search parameter %q uses a modifier that is not supported", e.parameter)
+}
+
+// unsupportedModifierParam returns the first parameter with a modifier that is
+// neither pushed down nor evaluated by filterUnwiredParams.
+func unsupportedModifierParam(resourceType string, fhirParams map[string]string, pushed map[string]bool, lookup searchParamLookup) (string, bool) {
+	for _, code := range slices.Sorted(maps.Keys(fhirParams)) {
+		if pushed[code] || modifierEvaluatedInGo(resourceType, code, lookup) {
+			continue
+		}
+		return code, true
+	}
+	return "", false
+}
+
+// modifierEvaluatedInGo reports whether filterUnwiredParams evaluates code: a
+// code without a modifier, a chained reference, or :in / :not-in on a token.
+func modifierEvaluatedInGo(resourceType, code string, lookup searchParamLookup) bool {
+	base, modifier, hasModifier := strings.Cut(code, ":")
+	if !hasModifier {
+		return true
+	}
+	if chainBase, _, _, chained := chainedParam(code); chained {
+		_, paramType, known := lookup(resourceType, chainBase)
+		return known && paramType == "reference"
+	}
+	_, paramType, known := lookup(resourceType, base)
+	return known && paramType == "token" && valueSetModifiers[modifier]
 }
 
 // valueSetParams returns the ValueSet urls of every :in / :not-in param, so a

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"sort"
@@ -25,9 +26,13 @@ import (
 // The cache makes each type's reflection work happen exactly once.
 var fhirTypeCache sync.Map // string → reflect.Type
 
-// warnLogMu serializes writes of output/warnings.log, since resources are
-// converted concurrently (several requests, export batches).
-var warnLogMu sync.Mutex
+// warningsSummaryMutex serializes writes of the warnings summary file, since
+// resources are converted concurrently (several requests, export batches).
+var warningsSummaryMutex sync.Mutex
+
+// warningsSummaryFileName is the file, inside the directory set with
+// SetWarningsDir, that holds the validation warnings summary.
+const warningsSummaryFileName = "warnings.log"
 
 // fhirOutput wraps a validated FHIR struct and ensures "resourceType" appears
 // as the first JSON field.
@@ -132,7 +137,10 @@ type FHIRConverter struct {
 	profile    *ProfileService
 	conceptMap *ConceptMapService
 	obsDefs    *ObservationDefinitions // nil = Observation values are not checked against ObservationDefinitions
-	findings   *findings.Collector // nil = no data findings are reported (see SetFindings)
+	findings   *findings.Collector     // nil = no data findings are reported (see SetFindings)
+	// warningsDir is where the validation warnings summary is written; empty
+	// (the default) writes no summary (see SetWarningsDir).
+	warningsDir string
 
 	// statementWorkers bounds how many statements of one ConvertSQL call run
 	// at the same time (each holds one database connection while reading).
@@ -161,6 +169,12 @@ func (fc *FHIRConverter) SetConcurrency(statements, build int) {
 	fc.statementWorkers = statements
 	fc.buildWorkers = build
 }
+
+// SetWarningsDir makes the converter write a summary of skipped resources,
+// a count per validation warning, to warnings.log in directory. An empty
+// directory (the default) writes no summary. Call it before the converter is
+// shared between goroutines.
+func (fc *FHIRConverter) SetWarningsDir(directory string) { fc.warningsDir = directory }
 
 func (fc *FHIRConverter) buildWorkerCount() int {
 	if fc.buildWorkers > 0 {
@@ -431,36 +445,50 @@ func (fc *FHIRConverter) buildResources(resources map[string]ResourceResult, roo
 
 	result := make([]interface{}, 0, len(ids))
 	warningCounts := map[string]int{}
-	warningDetails := map[string][]string{} // resourceIDs per warning
-	for i, b := range outs {
-		if b.out != nil {
-			result = append(result, b.out)
+	for _, builtResource := range outs {
+		if builtResource.out != nil {
+			result = append(result, builtResource.out)
 		}
-		if b.warning != "" {
-			warningCounts[b.warning]++
-			warningDetails[b.warning] = append(warningDetails[b.warning], ids[i])
+		if builtResource.warning != "" {
+			warningCounts[builtResource.warning]++
 		}
 	}
 	fc.logger.Info().Int("resources", len(result)).Msg("Conversion completed")
-
-	// Write warnings summary to a separate log file
-	if len(warningCounts) > 0 {
-		warnLogPath := "output/warnings.log"
-		var sb strings.Builder
-		sb.WriteString("Validation Warnings Summary\n==========================\n")
-		for msg, count := range warningCounts {
-			sb.WriteString(fmt.Sprintf("%d\tx: %s\n", count, msg))
-			sb.WriteString("  ResourceIDs: ")
-			sb.WriteString(strings.Join(warningDetails[msg], ", "))
-			sb.WriteString("\n\n")
-		}
-		warnLogMu.Lock()
-		_ = os.MkdirAll("output", 0755)
-		_ = os.WriteFile(warnLogPath, []byte(sb.String()), 0644)
-		warnLogMu.Unlock()
-		fc.logger.Info().Str("file", warnLogPath).Msg("Wrote validation warnings summary")
-	}
+	fc.writeWarningsSummary(warningCounts)
 	return result
+}
+
+// writeWarningsSummary writes a count per validation warning to the warnings
+// directory. It holds no resource ids: an id is often a patient number.
+// Nothing is written when no warnings directory is set or nothing was skipped.
+func (fc *FHIRConverter) writeWarningsSummary(warningCounts map[string]int) {
+	if fc.warningsDir == "" || len(warningCounts) == 0 {
+		return
+	}
+	warnings := make([]string, 0, len(warningCounts))
+	for warning := range warningCounts {
+		warnings = append(warnings, warning)
+	}
+	sort.Strings(warnings)
+
+	var summary strings.Builder
+	summary.WriteString("Validation Warnings Summary\n==========================\n")
+	for _, warning := range warnings {
+		fmt.Fprintf(&summary, "%d\tx: %s\n", warningCounts[warning], warning)
+	}
+
+	summaryPath := filepath.Join(fc.warningsDir, warningsSummaryFileName)
+	warningsSummaryMutex.Lock()
+	defer warningsSummaryMutex.Unlock()
+	if err := os.MkdirAll(fc.warningsDir, 0755); err != nil {
+		fc.logger.Warn().Err(err).Msg("Could not create the warnings directory")
+		return
+	}
+	if err := os.WriteFile(summaryPath, []byte(summary.String()), 0644); err != nil {
+		fc.logger.Warn().Err(err).Msg("Could not write the validation warnings summary")
+		return
+	}
+	fc.logger.Info().Str("file", summaryPath).Msg("Wrote validation warnings summary")
 }
 
 // SplitStatements splits a SQL string on ";" into individual non-empty

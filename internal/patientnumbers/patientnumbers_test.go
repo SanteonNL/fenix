@@ -19,8 +19,22 @@ func TestActiveFollowsChainAndBreaksCycles(t *testing.T) {
 			t.Errorf("ActiveNumber(%q) = %q, want %q", id, got, want)
 		}
 	}
-	if a, b := m.ActiveNumber("a"), m.ActiveNumber("b"); a != "a" && a != "b" || a != b && false {
-		t.Errorf("cycle not broken: %q %q", a, b)
+	if a, b := m.ActiveNumber("a"), m.ActiveNumber("b"); a != "a" || b != "a" {
+		t.Errorf("cycle not broken at its smallest number: %q %q", a, b)
+	}
+}
+
+// Numbers that enter one cycle at different points all belong to one patient,
+// so they must share one active number: the smallest in the cycle.
+func TestActiveNumberIsTheSameForEveryEntryIntoACycle(t *testing.T) {
+	registry := NewRegistry([][]string{{"A", "C"}, {"B", "C"}, {"C", "B"}})
+	for _, number := range []string{"A", "B", "C"} {
+		if activeNumber := registry.ActiveNumber(number); activeNumber != "B" {
+			t.Errorf("ActiveNumber(%q) = %q, want %q", number, activeNumber, "B")
+		}
+	}
+	if numbers := registry.WithOldNumbers([]string{"A"}); !reflect.DeepEqual(numbers, []string{"A", "B", "C"}) {
+		t.Errorf("WithOldNumbers(A) = %v, want one patient with A, B and C", numbers)
 	}
 }
 

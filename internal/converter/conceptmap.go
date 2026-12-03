@@ -518,9 +518,15 @@ func (s *ConceptMapService) ReverseTranslate(valuesetURI, targetCode string) (so
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	vm, ok := s.byValueset[stripVersion(valuesetURI)]
+	valueset := stripVersion(valuesetURI)
+	vm, ok := s.byValueset[valueset]
 	if !ok {
 		return nil, true, false
+	}
+	// Same precedence as TranslateStatus: a valid code or valueset member
+	// passes through before any mapping is looked at.
+	passesThrough := func(code string) bool {
+		return vm.validCodes[code] || s.valueSets[valueset][code]
 	}
 
 	seen := map[string]bool{}
@@ -531,14 +537,16 @@ func (s *ConceptMapService) ReverseTranslate(valuesetURI, targetCode string) (so
 		}
 	}
 	for _, e := range vm.entries {
-		if e.targetCode == targetCode && firstTarget[e.sourceCode] == targetCode && !seen[e.sourceCode] {
+		if e.targetCode == targetCode && firstTarget[e.sourceCode] == targetCode && !seen[e.sourceCode] && !passesThrough(e.sourceCode) {
 			seen[e.sourceCode] = true
 			sourceCodes = append(sourceCodes, e.sourceCode)
 		}
 	}
-	// Translate passes the code through unchanged when it is a valid target
-	// code, or when there is no unmapped fallback to replace it with.
-	if (vm.validCodes[targetCode] || vm.unmapped == nil) && !seen[targetCode] {
+	// Translate returns the code unchanged when it passes through, or when
+	// it has no mapping and there is no unmapped fallback to replace it with.
+	_, hasMapping := firstTarget[targetCode]
+	keepsOwnCode := passesThrough(targetCode) || (!hasMapping && vm.unmapped == nil)
+	if keepsOwnCode && !seen[targetCode] {
 		sourceCodes = append(sourceCodes, targetCode)
 	}
 	exact = vm.unmapped == nil || vm.unmapped.targetCode != targetCode

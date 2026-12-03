@@ -1,8 +1,10 @@
-.PHONY: serve build load test tidy docker-up docker-down kill-port deident-demo deident-pipeline-demo
-sim: go run ./cmd/fenix -config config/group-demo.yaml -cmd serve -source sim
+.PHONY: serve sim build load test tidy docker-up docker-down kill-port deident-pipeline-demo
 
 serve: docker-up kill-port
 	air
+
+sim:
+	go run ./cmd/fenix -config config/group-demo.yaml -cmd serve -source sim
 
 build:
 	CGO_ENABLED=0 go build -o fenix.exe ./cmd/fenix
@@ -13,11 +15,6 @@ load: docker-up
 
 test:
 	CGO_ENABLED=0 go test -v ./...
-
-# Prints a Patient + Observation before/after internal/deident, with the
-# coverage report in between — see cmd/deidentdemo.
-deident-demo:
-	CGO_ENABLED=0 go run ./cmd/deidentdemo
 
 # Runs the real fenix CLI pipeline (load -> convert -> de-identify) end to
 # end against test/data/sim, using config/deident-demo.yaml and the ruleset

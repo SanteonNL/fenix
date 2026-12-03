@@ -2,8 +2,7 @@
 --
 -- Written by -cmd conformance cibg as hipsetl/cibg/info/CIBG_IndicatieGeneesmiddelen.csv, next to
 -- the valueset CIBG_IndicatiesCodelijst. Not a valueset: it tells which add-on medicines may be
--- declared for each indication code, which the DGM classification in HipsETL
--- (indicatoren/dimensies/dim_dgm_indicatie.csv, DGMIndicatieFDB) often depends on, e.g. anti-CD20
+-- declared for each indication code, which the DGM classification in HipsETL often depends on, e.g. anti-CD20
 -- for MS or a PD-(L)1 inhibitor for NSCLC. The indication texts alone do not always name the medicine.
 --
 -- Source: cibg_addon (internal/source/cibg), the current release: a row per product (ZindexNr) and

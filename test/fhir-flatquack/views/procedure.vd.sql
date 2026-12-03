@@ -24,7 +24,7 @@ COPY (
         } AS result
       FROM
         read_json_auto(
-          'C:\Users\t.hetterscheid\Repo\fenix\test\fhir-flatquack/**/*Procedure*.ndjson',
+          'test/fhir-flatquack/**/*Procedure*.ndjson',
           columns = {
             id: 'VARCHAR',
             status: 'VARCHAR',
@@ -43,4 +43,4 @@ COPY (
     result.display
   FROM
     transformed
-) TO 'C:\Users\t.hetterscheid\Repo\fenix\test\fhir-flatquack/procedure_flat.csv' (FORMAT CSV, DELIMITER ',', HEADER);
+) TO 'test/fhir-flatquack/procedure_flat.csv' (FORMAT CSV, DELIMITER ',', HEADER);

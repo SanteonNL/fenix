@@ -5,7 +5,7 @@ DROP TABLE IF EXISTS dwh_pja_journeys;
 CREATE TABLE dwh_pja_journeys AS
 SELECT
     *,
-    -- strip up to the first hyphen, e.g. 'MZH-36274752' becomes '36274752' (plain ids pass through)
+    -- strip up to the first hyphen, e.g. 'XXX-12345678' becomes '12345678' (plain ids pass through)
     CASE
         WHEN instr(patient_id, '-') > 0
             THEN substr(patient_id, instr(patient_id, '-') + 1)

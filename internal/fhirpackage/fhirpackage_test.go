@@ -190,3 +190,47 @@ func TestRefusesUnsafePackages(t *testing.T) {
 		t.Fatal("wildcard versions must be refused")
 	}
 }
+
+// A dependency name or version from a downloaded package.json becomes a cache
+// folder that is removed before extraction: one that could leave the cache
+// must be refused before anything is downloaded or removed.
+func TestRefusesDependencyNamesThatLeaveTheCache(t *testing.T) {
+	var requestedPaths []string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requestedPaths = append(requestedPaths, request.URL.Path)
+		if request.URL.Path == "/santeon.parent/1.0.0" {
+			_, _ = writer.Write(makeTgz(t, map[string]string{
+				"package/package.json": `{"name":"santeon.parent","version":"1.0.0","dependencies":{"../victim":"1.0.0","safe.name":"../../victim","other/name":"1.0.0"}}`,
+			}))
+			return
+		}
+		writer.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	parentDirectory := t.TempDir()
+	victimDirectory := filepath.Join(parentDirectory, "victim#1.0.0")
+	if err := os.MkdirAll(victimDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewLoader(filepath.Join(parentDirectory, "cache"), zerolog.Nop())
+	packages, err := loader.Load(context.Background(), []Ref{{Name: "santeon.parent", Version: "1.0.0", Registry: server.URL, Follow: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packages) != 1 {
+		t.Fatalf("got %d packages, want only the parent", len(packages))
+	}
+	if len(requestedPaths) != 1 {
+		t.Fatalf("unsafe dependencies were requested: %v", requestedPaths[1:])
+	}
+	if _, err := os.Stat(victimDirectory); err != nil {
+		t.Fatalf("a folder outside the cache was touched: %v", err)
+	}
+
+	for _, ref := range []Ref{{Name: "..", Version: "1.0.0"}, {Name: "ok", Version: `..\x`}, {Name: "a/b", Version: "1.0.0"}} {
+		if _, err := loader.Load(context.Background(), []Ref{ref}); err == nil {
+			t.Errorf("Load(%q#%q) must be refused", ref.Name, ref.Version)
+		}
+	}
+}

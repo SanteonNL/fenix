@@ -39,3 +39,39 @@ func TestReverseTranslate_SimObservationCode(t *testing.T) {
 		t.Fatal("expected mapped=false")
 	}
 }
+
+// ReverseTranslate must give exactly the source codes Translate maps to the
+// target code, with the same precedence: a valid code or valueset member
+// passes through before its mapping or the unmapped fallback is applied.
+func TestReverseTranslate_FollowsTranslatePrecedence(t *testing.T) {
+	const valueset = "http://example.org/ValueSet/precedence"
+	service := NewConceptMapService(zerolog.Nop())
+	service.byValueset[valueset] = &valuesetMap{
+		entries: []translationEntry{
+			{sourceCode: "VALID_SOURCE", targetCode: "TARGET"},
+			{sourceCode: "OTHER_SOURCE", targetCode: "TARGET"},
+		},
+		validCodes: map[string]bool{"TARGET": true, "VALID_SOURCE": true},
+		unmapped:   &translationEntry{targetCode: "UNKNOWN"},
+	}
+	service.valueSets = map[string]map[string]bool{valueset: {"MEMBER": true}}
+
+	cases := []struct {
+		targetCode string
+		want       []string
+	}{
+		{targetCode: "MEMBER", want: []string{"MEMBER"}},
+		{targetCode: "TARGET", want: []string{"OTHER_SOURCE", "TARGET"}},
+	}
+	for _, testCase := range cases {
+		sourceCodes, _, _ := service.ReverseTranslate(valueset, testCase.targetCode)
+		if !reflect.DeepEqual(sourceCodes, testCase.want) {
+			t.Errorf("ReverseTranslate(%q) = %v, want %v", testCase.targetCode, sourceCodes, testCase.want)
+		}
+		for _, sourceCode := range sourceCodes {
+			if translated, _, _, _ := service.Translate(valueset, sourceCode); translated != testCase.targetCode {
+				t.Errorf("Translate(%q) = %q, but ReverseTranslate(%q) lists it", sourceCode, translated, testCase.targetCode)
+			}
+		}
+	}
+}

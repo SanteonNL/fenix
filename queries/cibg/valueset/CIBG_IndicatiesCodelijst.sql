@@ -1,12 +1,11 @@
 -- CIBG add-on indicaties → HipsETL valueset CIBG_IndicatiesCodelijst
 --
 -- Written by -cmd conformance cibg as hipsetl/cibg/valuesets/valueset_CIBG_IndicatiesCodelijst.csv,
--- the file HipsETL/valuesets holds (until now built via historische_CIBG_lijst_v2.R and ArtDecor).
+-- the valueset file HipsETL uses (until now built by hand).
 -- Same columns, name, system and code format as that file, so HipsETL can take it as it is; the
 -- generic export of the FHIR CodeSystem (valueset_CibgAddonIndicatie.csv) is not, because:
 --   * HipsETL finds the valueset by the name CIBG_IndicatiesCodelijst;
---   * the hospital data pad the indication code to 8 digits (HipsETL datasource_queries/HIX/
---     chargeitem_hix.sql: RIGHT('0000000' + INDICATIE, 8)) and indicators join on it as text.
+--   * hospital data pads the indication code to 8 digits and indicators join on it as text.
 -- The FHIR CodeSystem of the same codes is queries/cibg/conformance/codesystem.sql.
 --
 -- Source: cibg_history (internal/source/cibg), per release (version yyyy-mm) the indications it

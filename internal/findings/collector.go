@@ -106,6 +106,12 @@ type Collector struct {
 	// as the data itself. Set it before the collector is shared.
 	IncludeResources bool
 
+	// CountsOnly keeps the findings free of data: no resource ids as examples, no
+	// offending values, no resources, no profiled or mapped values. Only rules,
+	// paths and counts remain. It wins over IncludeResources and is meant for runs
+	// with de-identification on. Set it before the collector is shared.
+	CountsOnly bool
+
 	// Profile counts the values of every element while the converter reads its rows
 	// (see ProfileTally). ProfileMaxDistinct and ProfileSkip decide which elements
 	// are listed value by value. Set before the collector is shared.
@@ -165,7 +171,7 @@ func (c *Collector) AddValues(sev Severity, code, resourceType, path, message st
 // NeedsSample reports whether a finding would still keep the resource of one
 // more example, so a caller can skip serialising a resource nobody will keep.
 func (c *Collector) NeedsSample(code, resourceType, profile, path, message string) bool {
-	if !c.IncludeResources {
+	if !c.keepsResources() {
 		return false
 	}
 	c.mu.Lock()
@@ -186,9 +192,12 @@ func (c *Collector) AddSample(sev Severity, code, resourceType, profile, path, m
 		c.by[k] = r
 	}
 	r.Count++
+	if c.CountsOnly {
+		return
+	}
 	if example != "" && len(r.Examples) < maxExamples {
 		r.Examples = append(r.Examples, example)
-		if c.IncludeResources && resource != nil {
+		if c.keepsResources() && resource != nil {
 			r.Samples = append(r.Samples, Sample{ID: example, Resource: json.RawMessage(resource)})
 		}
 	}
@@ -225,7 +234,7 @@ func (c *Collector) ResourceDone(resourceType string, skipped bool) {
 // serialises it and is only called when its contents will be kept.
 func (c *Collector) Clean(resourceType, id string, resource func() []byte) {
 	var b []byte
-	if c.IncludeResources && resource != nil && id != "" {
+	if c.keepsResources() && resource != nil && id != "" {
 		c.mu.Lock()
 		want := len(c.statsOf(resourceType).examples) < maxExamples
 		c.mu.Unlock()
@@ -244,7 +253,7 @@ func (c *Collector) Clean(resourceType, id string, resource func() []byte) {
 		s.cleanIDs = map[string]bool{}
 	}
 	s.cleanIDs[id] = true
-	if len(s.examples) >= maxExamples || slices.Contains(s.examples, id) {
+	if c.CountsOnly || len(s.examples) >= maxExamples || slices.Contains(s.examples, id) {
 		return
 	}
 	s.examples = append(s.examples, id)
@@ -279,6 +288,21 @@ func (c *Collector) NotClean(resourceType, id string) {
 			break
 		}
 	}
+}
+
+// keepsResources reports whether the full resources of examples are kept.
+func (c *Collector) keepsResources() bool {
+	return c.IncludeResources && !c.CountsOnly
+}
+
+// withoutData clears the values a profile or mapping record carries, for a
+// collector with CountsOnly set.
+func withoutData(record Record) Record {
+	if len(record.Values) > 0 || record.Min != "" || record.Max != "" || len(record.Mapped) > 0 {
+		record.Note = "values withheld: de-identification is on"
+	}
+	record.Values, record.Min, record.Max, record.Mapped = nil, "", "", nil
+	return record
 }
 
 // Empty reports whether nothing was collected.
@@ -337,10 +361,16 @@ func (c *Collector) Drain(runID, source, query string, now time.Time) []Record {
 	}
 	for _, r := range profileRecords(prof, c.ProfileMaxDistinct, c.ProfileSkip) {
 		r.RunID, r.Time, r.Source, r.Query = runID, now, source, query
+		if c.CountsOnly {
+			r = withoutData(r)
+		}
 		out = append(out, r)
 	}
 	for _, r := range mappingRecords(maps) {
 		r.RunID, r.Time, r.Source, r.Query = runID, now, source, query
+		if c.CountsOnly {
+			r = withoutData(r)
+		}
 		out = append(out, r)
 	}
 	return out

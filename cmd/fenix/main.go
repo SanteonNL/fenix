@@ -354,9 +354,11 @@ func logFindingsLocation(log *zerolog.Logger, addr, dir string) {
 }
 
 // newFindingsCollector builds the collector for data findings, per the output.findings config.
+// With de-identification on, the findings keep only rules, paths and counts.
 func newFindingsCollector(cfg *config.Config) *findings.Collector {
 	c := findings.NewCollector()
 	c.IncludeResources = cfg.Output.Findings.IncludeResources
+	c.CountsOnly = cfg.Deident.Enabled
 	p := cfg.Output.Findings.Profile
 	c.Profile, c.ProfileMaxDistinct, c.ProfileSkip = p.Enabled, p.MaxDistinct, p.Skip
 	return c
@@ -386,8 +388,8 @@ func runFHIRConversion(db *sqlx.DB, cfg *config.Config, sqlPath string, repoRoot
 
 	conv := converter.NewFHIRConverter(db, *log, profileSvc, conceptMapSvc)
 	conv.SetObservationDefinitions(obsDefs)
-	conv.SetObservationDefinitions(obsDefs)
 	conv.SetFindings(newFindingsCollector(cfg))
+	conv.SetWarningsDir(resolvePath(repoRoot, cfg.Output.FindingsDir()))
 	resources, err := conv.ConvertSQL(renderedQuery)
 	// Flush before the error check: a failed run still has findings worth keeping.
 	// queries/<source>/fhir/x.sql names its source; any other path has none.
@@ -576,6 +578,7 @@ func startFHIRServer(stagingDB *sqlx.DB, cfg *config.Config, repoRoot string, lo
 	conv.SetConcurrency(cfg.Performance.EffectiveStatementWorkers(pool), cfg.Performance.BuildWorkers)
 	conv.SetObservationDefinitions(obsDefs)
 	conv.SetFindings(newFindingsCollector(cfg))
+	conv.SetWarningsDir(resolvePath(repoRoot, cfg.Output.FindingsDir()))
 	outputDir := resolvePath(repoRoot, cfg.Output.Local.Dir)
 
 	var deidentRuleset *deident.Ruleset

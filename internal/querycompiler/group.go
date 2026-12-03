@@ -11,6 +11,10 @@ import (
 // groupCol is the single column of a group query: the patient number.
 const groupCol = "patient_id"
 
+// filterRootAlias names the derived table of a filter's root statement: SQL
+// Server and PostgreSQL before 16 reject a derived table without an alias.
+const filterRootAlias = "filter_root"
+
 // GroupFilter is one Group member-filter: a FHIR search ("Observation",
 // {"status": "final"}) whose matching patients belong to the group.
 //
@@ -104,7 +108,7 @@ func (c *Compiler) ResolveGroupMembersSQL(source, groupID string, filters []Grou
 			if len(rendered) > 1 {
 				label = fmt.Sprintf("-- query %q\n", rq.Name)
 			}
-			selects[j] = fmt.Sprintf("%sSELECT %s AS %s FROM (\n%s\n)", label, rq.PatientExpr, groupCol, root)
+			selects[j] = fmt.Sprintf("%sSELECT %s AS %s FROM (\n%s\n) %s", label, rq.PatientExpr, groupCol, root, filterRootAlias)
 		}
 		parts[i] = "-- " + filterLabel(f) + "\n" + strings.Join(selects, "\nUNION\n")
 	}
@@ -142,7 +146,7 @@ func filterLabel(f GroupFilter) string {
 // (a Group without member-filters), usable anywhere ResolveGroupMembersSQL's result is.
 func StaticGroupMembers(patientIDs []string) string {
 	if len(patientIDs) == 0 {
-		return fmt.Sprintf("SELECT '' AS %s FROM (SELECT 1) WHERE 1=0", groupCol)
+		return fmt.Sprintf("SELECT '' AS %s FROM (SELECT 1 AS placeholder) no_members WHERE 1=0", groupCol)
 	}
 	selects := make([]string, len(patientIDs))
 	for i, id := range patientIDs {
@@ -166,8 +170,8 @@ func restrictToGroup(patientExpr, sql, membersSQL string) string {
 	for i, stmt := range stmts {
 		wrapped[i] = fmt.Sprintf(
 			"SELECT s.* FROM (\n%s\n) s\nWHERE s.resource_id IN (\n"+
-				"SELECT resource_id FROM (\n%s\n)\nWHERE %s IN (\n%s\n))",
-			stmt, root, patientExpr, membersSQL)
+				"SELECT resource_id FROM (\n%s\n) %s\nWHERE %s IN (\n%s\n))",
+			stmt, root, filterRootAlias, patientExpr, membersSQL)
 	}
 	return strings.Join(wrapped, ";\n")
 }

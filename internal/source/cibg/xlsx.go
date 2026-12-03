@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// maxColumns is the number of columns an Excel worksheet can have (A to XFD).
+// A cell beyond it means a broken or hostile file, not a wider sheet.
+const maxColumns = 16384
+
 // FirstSheet returns the cell values of the first worksheet of an xlsx workbook, row by row
 // (a missing cell is ""). Only what a plain data export needs: shared, inline and literal
 // strings and numbers as written; no formulas, dates or styles.
@@ -200,6 +204,9 @@ func readSheet(f *zip.File, shared []string) ([][]string, error) {
 					}
 					v = shared[i]
 				}
+				if col >= maxColumns {
+					return nil, fmt.Errorf("%s: cell beyond column %d, the Excel maximum", f.Name, maxColumns)
+				}
 				for len(row) <= col {
 					row = append(row, "")
 				}
@@ -223,6 +230,9 @@ func columnIndex(ref string) (int, bool) {
 	i := 0
 	for ; i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z'; i++ {
 		n = n*26 + int(ref[i]-'A'+1)
+		if n > maxColumns {
+			return maxColumns, true // stops the count before it overflows; FirstSheet rejects the cell
+		}
 	}
 	if i == 0 {
 		return 0, false

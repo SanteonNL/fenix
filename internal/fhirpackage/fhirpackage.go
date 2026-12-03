@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -191,6 +192,12 @@ func (l *Loader) fromRegistry(ctx context.Context, ref Ref) (Package, error) {
 	if strings.ContainsAny(ref.Version, "x*^~ ") || ref.Version == "current" || ref.Version == "dev" {
 		return Package{}, fmt.Errorf("%s#%s: only exact versions can be loaded", ref.Name, ref.Version)
 	}
+	if err := validateCacheFolderPart("name", ref.Name); err != nil {
+		return Package{}, err
+	}
+	if err := validateCacheFolderPart("version", ref.Version); err != nil {
+		return Package{}, err
+	}
 	dest := filepath.Join(l.CacheDir, ref.Name+"#"+ref.Version)
 	if _, err := os.Stat(filepath.Join(dest, "package", "package.json")); err == nil {
 		return cachedPackage(filepath.Join(dest, "package"))
@@ -225,6 +232,20 @@ func (l *Loader) fromRegistry(ctx context.Context, ref Ref) (Package, error) {
 		return Package{}, fmt.Errorf("extract %s: %w", url, err)
 	}
 	return cachedPackage(filepath.Join(dest, "package"))
+}
+
+// cacheFolderPartPattern is what a package name or version may hold: they
+// become a cache folder name, which is removed and replaced on download.
+var cacheFolderPartPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// validateCacheFolderPart refuses a package name or version (kind says which)
+// that could leave the cache folder, such as "..", or a path separator. Names
+// and versions of dependencies come from a downloaded package.json.
+func validateCacheFolderPart(kind, value string) error {
+	if !cacheFolderPartPattern.MatchString(value) || strings.Contains(value, "..") {
+		return fmt.Errorf("package %s %q may only hold letters, digits, '.', '_' and '-', and no '..'", kind, value)
+	}
+	return nil
 }
 
 // extractInto extracts a package .tgz into dest, through a temporary folder so

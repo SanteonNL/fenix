@@ -60,9 +60,12 @@ func (s *Server) chainIDs(targetType, targetParam, value string) (map[string]boo
 
 // checkSearchParams refuses a search FENIX cannot evaluate correctly, instead
 // of silently filtering everything (or nothing) away: an :in / :not-in
-// ValueSet that cannot be expanded, or a chained param whose target type has
-// no queries.
-func (s *Server) checkSearchParams(fhirParams map[string]string) error {
+// ValueSet that cannot be expanded, a chained param whose target type has
+// no queries, or a modifier that is neither pushed down nor evaluated in Go.
+func (s *Server) checkSearchParams(resourceType string, fhirParams map[string]string) error {
+	if parameter, unsupported := unsupportedModifierParam(resourceType, fhirParams, s.compiler.PushdownCodes(s.source, resourceType), s.compiler.SearchParamField); unsupported {
+		return unsupportedSearchParamError{parameter: parameter}
+	}
 	if err := s.checkValueSetParams(fhirParams); err != nil {
 		return err
 	}
