@@ -183,6 +183,18 @@ func HipsValueSetFile(name string, rows [][]string) (HipsFile, error) {
 	return hipsFile("valuesets/valueset_"+name+".csv", HipsValueSetHeader, rows)
 }
 
+// HipsInfoFile writes rows as info/<name>.csv in the csv style of the other HipsETL files, with
+// the given header: for information that goes with a code table but is no valueset, e.g. the
+// add-on medicines per CIBG indication (queries/<source>/info/<name>.sql).
+func HipsInfoFile(name string, header []string, rows [][]string) (HipsFile, error) {
+	for i, r := range rows {
+		if len(r) != len(header) {
+			return HipsFile{}, fmt.Errorf("info %s row %d: %d columns, want %d", name, i+1, len(r), len(header))
+		}
+	}
+	return hipsFile("info/"+name+".csv", header, rows)
+}
+
 // codeSystemRows are the R4csv rows: one per concept and designation.
 func codeSystemRows(r hipsResource, name string, concepts []hipsConcept) [][]string {
 	idSystem, idValue := "", ""

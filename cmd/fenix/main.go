@@ -644,7 +644,9 @@ Conformance export (code tables built from sources, e.g. nza, cibg):
                                   (CodeSystem) <output>/hipsetl/<source>/codesystems/<name>.csv;
                                   and each queries/<source>/valueset/<Name>.sql (a SELECT in the
                                   HipsETL valueset columns) as <output>/hipsetl/<source>/valuesets/
-                                  valueset_<Name>.csv, e.g. CIBG_IndicatiesCodelijst.
+                                  valueset_<Name>.csv, e.g. CIBG_IndicatiesCodelijst; and each
+                                  queries/<source>/info/<Name>.sql as <output>/hipsetl/<source>/
+                                  info/<Name>.csv, e.g. the add-on medicines per CIBG indication.
                                   Load the source first: -cmd load <source>.
 
 Validate (static, reads the SQL text only, never runs it):

@@ -201,6 +201,8 @@ func TestCibgHipsEtlValueSet(t *testing.T) {
 		`INSERT INTO cibg_history VALUES ('2026-12','december-2026','','500','Vervallen','Vervallen indicatienummer 500.')`,
 		// 2017 dataset without short text: display is the full text
 		`INSERT INTO cibg_history VALUES ('2017-01','januari-2017','','7','','Psoriasis.')`,
+		`CREATE TABLE cibg_addon (ZindexNr TEXT, ArtikelNaam TEXT, ATC_Code TEXT, WerkzameStof TEXT, IndicatieNr TEXT, IndicatieSoort TEXT)`,
+		`INSERT INTO cibg_addon VALUES ('1','KESIMPTA','L04AG12','Ofatumumab','54','Geregistreerd'), ('2','OCREVUS','L04AG08','Ocrelizumab','54','Off-label'), ('3','KESIMPTA 2','L04AG12','Ofatumumab','54','Geregistreerd')`,
 		`CREATE TABLE cibg_release (release TEXT, version TEXT, published TEXT, url TEXT, file TEXT)`,
 		`INSERT INTO cibg_release VALUES ('december-2026','2026-12','2026-11-18','','')`,
 	} {
@@ -213,8 +215,8 @@ func TestCibgHipsEtlValueSet(t *testing.T) {
 		files[filepath.ToSlash(name)] = string(data)
 		return name, nil
 	}
-	if n := exportSourceValueSets(context.Background(), db, cfg, repoRoot, []string{"cibg"}, write, &log); n != 1 {
-		t.Fatalf("want 1 valueset file, got %d: %v", n, files)
+	if n := exportSourceTables(context.Background(), db, cfg, repoRoot, []string{"cibg"}, write, &log); n != 2 {
+		t.Fatalf("want valueset and info file, got %d: %v", n, files)
 	}
 	got := files["hipsetl/cibg/valuesets/valueset_CIBG_IndicatiesCodelijst.csv"]
 	want := "valueset_name;system;code;display;definition;ordinalValue;version;conceptOrder\r\n" +
@@ -231,5 +233,34 @@ func TestCibgHipsEtlValueSet(t *testing.T) {
 	}
 	if strings.Contains(got, "00000500") || strings.Contains(strings.ToLower(got), "vervallen") {
 		t.Errorf("withdrawn texts must not be in the valueset:\n%s", got)
+	}
+}
+
+// queries/cibg/info/CIBG_IndicatieGeneesmiddelen.sql: per indication code the distinct active
+// substances, ATC codes and indication kinds of the add-on products, sorted.
+func TestCibgIndicatieGeneesmiddelen(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Join(filepath.Dir(file), "..", "..")
+	db := sqlx.MustOpen("sqlite", filepath.Join(t.TempDir(), "staging.db"))
+	defer db.Close()
+	db.MustExec(`CREATE TABLE cibg_history (version TEXT, release TEXT, published TEXT, code TEXT, display TEXT, definition TEXT)`)
+	db.MustExec(`INSERT INTO cibg_history VALUES ('2026-12','december-2026','','54','MS','MS.')`)
+	db.MustExec(`CREATE TABLE cibg_release (release TEXT, version TEXT, published TEXT, url TEXT, file TEXT)`)
+	db.MustExec(`INSERT INTO cibg_release VALUES ('december-2026','2026-12','','','')`)
+	db.MustExec(`CREATE TABLE cibg_addon (ZindexNr TEXT, ArtikelNaam TEXT, ATC_Code TEXT, WerkzameStof TEXT, IndicatieNr TEXT, IndicatieSoort TEXT)`)
+	db.MustExec(`INSERT INTO cibg_addon VALUES ('1','KESIMPTA','L04AG12','Ofatumumab','54','Geregistreerd'),
+		('2','OCREVUS','L04AG08','Ocrelizumab','54','Off-label'), ('3','KESIMPTA 2','L04AG12','ofatumumab ','54','Geregistreerd')`)
+	cfg := &config.Config{Sources: config.SourcesConfig{"cibg": {Type: "cibg"}}}
+	log := zerolog.Nop()
+	files := map[string]string{}
+	write := func(name string, data []byte) (string, error) {
+		files[filepath.ToSlash(name)] = string(data)
+		return name, nil
+	}
+	exportSourceTables(context.Background(), db, cfg, repoRoot, []string{"cibg"}, write, &log)
+	want := "code;werkzameStoffen;atcCodes;indicatieSoorten;version\r\n" +
+		"00000054;OCRELIZUMAB | OFATUMUMAB;L04AG08 | L04AG12;Geregistreerd | Off-label;2026-12\r\n"
+	if got := files["hipsetl/cibg/info/CIBG_IndicatieGeneesmiddelen.csv"]; got != want {
+		t.Fatalf("info csv:\n%q\nwant\n%q", got, want)
 	}
 }

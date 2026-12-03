@@ -57,11 +57,6 @@ func conformanceQueries(ctx context.Context, cfg *config.Config, repoRoot string
 	return sourceQueryFiles(ctx, cfg, repoRoot, "conformance", names, log)
 }
 
-// valueSetQueries lists the queries/<source>/valueset/*.sql files, as conformanceQueries does.
-func valueSetQueries(ctx context.Context, cfg *config.Config, repoRoot string, names []string, log *zerolog.Logger) []conformanceQuery {
-	return sourceQueryFiles(ctx, cfg, repoRoot, "valueset", names, log)
-}
-
 // sourceQueryFiles lists queries/<source>/<subdir>/*.sql of the sources that load data, sorted
 // by source and file; only those of the named sources when names is not empty.
 func sourceQueryFiles(ctx context.Context, cfg *config.Config, repoRoot, subdir string, names []string, log *zerolog.Logger) []conformanceQuery {
@@ -195,66 +190,83 @@ func exportSourceConformance(ctx context.Context, db *sqlx.DB, cfg *config.Confi
 		log.Info().Str("source", q.source).Str("sql", q.path).Int("resources", len(resources)).Str("dir", dir).
 			Int("hipsetl_csv", hipsFiles).Msg("Conformance resources exported")
 	}
-	return written + exportSourceValueSets(ctx, db, cfg, repoRoot, names, write, log)
+	return written + exportSourceTables(ctx, db, cfg, repoRoot, names, write, log)
 }
 
-// exportSourceValueSets (part of -cmd conformance [source ...]) writes the valuesets that a source
-// builds directly in the HipsETL format: each queries/<source>/valueset/<Name>.sql holds one SELECT
-// whose columns, in order, are those of conformance.HipsValueSetHeader, and is written as
-// hipsetl/<source>/valuesets/valueset_<Name>.csv. For a code table whose HipsETL file differs from
-// the generic export of its CodeSystem (e.g. CIBG: another name, codes padded to 8 digits).
+// exportSourceTables (part of -cmd conformance [source ...]) writes the csv files that a source
+// builds directly with SQL for HipsETL, next to the generic export of its CodeSystems:
+//
+//   - queries/<source>/valueset/<Name>.sql: one SELECT whose columns, in order, are those of
+//     conformance.HipsValueSetHeader, written as hipsetl/<source>/valuesets/valueset_<Name>.csv.
+//     For a code table whose HipsETL file differs from the generic export of its CodeSystem
+//     (e.g. CIBG: another name, codes padded to 8 digits).
+//   - queries/<source>/info/<Name>.sql: one SELECT with any columns, written with its column
+//     names as header as hipsetl/<source>/info/<Name>.csv. For information that goes with a code
+//     table but is no valueset (e.g. the add-on medicines per CIBG indication).
+//
 // It returns the number of files written.
-func exportSourceValueSets(ctx context.Context, db *sqlx.DB, cfg *config.Config, repoRoot string, names []string,
+func exportSourceTables(ctx context.Context, db *sqlx.DB, cfg *config.Config, repoRoot string, names []string,
 	write func(name string, data []byte) (string, error), log *zerolog.Logger,
 ) int {
+	kinds := []struct {
+		subdir string
+		file   func(name string, columns []string, rows [][]string) (conformance.HipsFile, error)
+	}{
+		{"valueset", func(name string, columns []string, rows [][]string) (conformance.HipsFile, error) {
+			if strings.Join(columns, ";") != strings.Join(conformance.HipsValueSetHeader, ";") {
+				return conformance.HipsFile{}, fmt.Errorf("columns %s, want %s", strings.Join(columns, ";"), strings.Join(conformance.HipsValueSetHeader, ";"))
+			}
+			return conformance.HipsValueSetFile(name, rows)
+		}},
+		{"info", conformance.HipsInfoFile},
+	}
 	written := 0
-	for _, q := range valueSetQueries(ctx, cfg, repoRoot, names, log) {
-		name := strings.TrimSuffix(filepath.Base(q.path), filepath.Ext(q.path))
-		rows, err := valueSetRows(ctx, db, q.path)
-		if err == nil && len(rows) == 0 {
-			err = fmt.Errorf("no rows (load the source first: -cmd load %s)", q.source)
+	for _, kind := range kinds {
+		for _, q := range sourceQueryFiles(ctx, cfg, repoRoot, kind.subdir, names, log) {
+			name := strings.TrimSuffix(filepath.Base(q.path), filepath.Ext(q.path))
+			columns, rows, err := sqlFileRows(ctx, db, q.path)
+			if err == nil && len(rows) == 0 {
+				err = fmt.Errorf("no rows (load the source first: -cmd load %s)", q.source)
+			}
+			var file conformance.HipsFile
+			if err == nil {
+				file, err = kind.file(name, columns, rows)
+			}
+			var path string
+			if err == nil {
+				path, err = write(filepath.Join("hipsetl", q.source, file.Path), file.Data)
+			}
+			if err != nil {
+				log.Error().Err(err).Str("source", q.source).Str("sql", q.path).Msg("HipsETL csv export failed")
+				continue
+			}
+			written++
+			log.Info().Str("source", q.source).Str("sql", q.path).Int("rows", file.Rows).Str("file", path).Msg("HipsETL csv exported")
 		}
-		var file conformance.HipsFile
-		if err == nil {
-			file, err = conformance.HipsValueSetFile(name, rows)
-		}
-		var path string
-		if err == nil {
-			path, err = write(filepath.Join("hipsetl", q.source, file.Path), file.Data)
-		}
-		if err != nil {
-			log.Error().Err(err).Str("source", q.source).Str("sql", q.path).Msg("Valueset export failed")
-			continue
-		}
-		written++
-		log.Info().Str("source", q.source).Str("sql", q.path).Int("rows", file.Rows).Str("file", path).Msg("Valueset exported")
 	}
 	return written
 }
 
-// valueSetRows runs the SELECT of a valueset SQL file and returns its rows as text (NULL as "").
-func valueSetRows(ctx context.Context, db *sqlx.DB, path string) ([][]string, error) {
+// sqlFileRows runs the SELECT of a SQL file and returns its column names and rows as text (NULL as "").
+func sqlFileRows(ctx context.Context, db *sqlx.DB, path string) ([]string, [][]string, error) {
 	query, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	result, err := db.QueryxContext(ctx, string(query))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer result.Close()
 	columns, err := result.Columns()
 	if err != nil {
-		return nil, err
-	}
-	if strings.Join(columns, ";") != strings.Join(conformance.HipsValueSetHeader, ";") {
-		return nil, fmt.Errorf("columns %s, want %s", strings.Join(columns, ";"), strings.Join(conformance.HipsValueSetHeader, ";"))
+		return nil, nil, err
 	}
 	var rows [][]string
 	for result.Next() {
 		values, err := result.SliceScan()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		row := make([]string, len(values))
 		for i, v := range values {
@@ -268,5 +280,5 @@ func valueSetRows(ctx context.Context, db *sqlx.DB, path string) ([][]string, er
 		}
 		rows = append(rows, row)
 	}
-	return rows, result.Err()
+	return columns, rows, result.Err()
 }
