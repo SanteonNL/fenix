@@ -30,39 +30,21 @@ func validateThroughStruct(raw map[string]interface{}, logger zerolog.Logger) (i
 		return raw, nil
 	}
 
-	// Pretty-printing a resource is expensive; only do it when the debug
-	// lines below will actually be written.
-	debug := logger.GetLevel() <= zerolog.DebugLevel
-
-	// Log before coercion
-	if debug {
-		rawBefore, _ := json.MarshalIndent(raw, "", "  ")
-		logger.Debug().RawJSON("raw_before_coerce", rawBefore).Str("type", resourceType).Msg("Before coercing SQLite types")
-	}
-
 	coerceSQLiteTypes(raw, resourceType)
 
 	// Normalize nested array fields - wrap scalars in arrays where struct expects arrays
 	normalizeNestedArrays(raw, resourceType)
-
-	// Log after coercion and normalization
-	if debug {
-		rawAfter, _ := json.MarshalIndent(raw, "", "  ")
-		logger.Debug().RawJSON("raw_after_coerce", rawAfter).Str("type", resourceType).Msg("After coercing SQLite types")
-	}
 
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("marshal failed: %w", err)
 	}
 
-	logger.Debug().RawJSON("marshaled_json", data).Str("type", resourceType).Msg("Marshaled to JSON")
-
+	// The resource itself is never logged, at any level: it is patient data.
 	if err := json.Unmarshal(data, target); err != nil {
 		logger.Error().
 			Err(err).
 			Str("type", resourceType).
-			RawJSON("failed_json", data).
 			Msg("Unmarshal to struct failed - detailed validation error")
 		return nil, fmt.Errorf("%s validation failed: %w", resourceType, err)
 	}

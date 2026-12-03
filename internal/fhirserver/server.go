@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -261,10 +263,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	delete(fhirParams, "_count")
 	delete(fhirParams, "_offset")
 
+	// Only the parameter names: their values (patient=, identifier=,
+	// birthdate=) can identify a patient.
 	s.log.Info().
 		Str("resourceType", resourceType).
 		Str("source", s.source).
-		Any("params", fhirParams).
+		Strs("params", slices.Sorted(maps.Keys(fhirParams))).
 		Msg("FHIR search request")
 
 	var (

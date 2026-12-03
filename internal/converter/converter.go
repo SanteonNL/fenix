@@ -554,21 +554,16 @@ func (r *stmtResult) addRow(cols []string, kinds []int, vals []interface{}) {
 func (fc *FHIRConverter) buildResource(resourceID string, resResult ResourceResult, rootPaths map[string]string) (out interface{}, warning string) {
 	rootPath, ok := rootPaths[resourceID]
 	if !ok {
-		fc.logger.Warn().Str("resourceID", resourceID).Msg("No root fhir_path, skipping")
+		// No resource id or content in any log line, at any level: an id is
+		// often a patient number, and the logs leave the hospital's control.
+		fc.logger.Warn().Msg("No root fhir_path, skipping a resource")
 		return nil, ""
 	}
 
 	raw, err := buildFHIRResource(resResult, rootPath)
 	if err != nil {
-		fc.logger.Error().Err(err).Str("resourceID", resourceID).Msg("Build failed")
+		fc.logger.Error().Err(err).Str("resourceType", rootPath).Msg("Build failed")
 		return nil, ""
-	}
-
-	// Pretty-printing every resource is expensive, so only do it when the
-	// debug line below will actually be written.
-	if fc.logger.GetLevel() <= zerolog.DebugLevel {
-		rawJSON, _ := json.MarshalIndent(raw, "", "  ")
-		fc.logger.Debug().RawJSON("raw", rawJSON).Str("resourceID", resourceID).Msg("Built FHIR resource")
 	}
 
 	// Apply concept mappings driven by FHIR profile bindings
@@ -580,14 +575,9 @@ func (fc *FHIRConverter) buildResource(resourceID string, resResult ResourceResu
 	validated, err := validateThroughStruct(raw, fc.logger)
 	fc.reportFindings(resourceID, rootPath, raw, err, codes...)
 	if err != nil {
-		// raw is logged as it stands after concept mapping and coercion — the
-		// state that failed validation.
-		rawJSON, _ := json.Marshal(raw)
 		fc.logger.Warn().
 			Err(err).
-			Str("resourceID", resourceID).
 			Str("resourceType", rootPath).
-			RawJSON("raw", rawJSON).
 			Msg("FHIR validation failed — resource skipped")
 		return nil, err.Error()
 	}
