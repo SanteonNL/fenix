@@ -3,7 +3,7 @@ package deident
 import "testing"
 
 func noopField(path string, kind FieldKind) Field {
-	return Field{Path: path, Kind: kind, Get: func() (string, bool) { return "", true }, Set: func(string) {}}
+	return Field{Path: path, Kind: kind, Get: func() (string, bool) { return "", true }, Set: func(string) error { return nil }}
 }
 
 func TestCheckCoverageExactPathWins(t *testing.T) {

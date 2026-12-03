@@ -174,11 +174,11 @@ func (s *Server) exportBatchOf(ctx context.Context, job exportTypeJob, index int
 		if err := s.deidentifyWithRunID(resources, job.elements, job.runID); err != nil {
 			return batchOut{err: fmt.Errorf("de-identifying: %w", err), status: http.StatusUnprocessableEntity}
 		}
-	} else {
-		// Without de-identification, _elements trims the output itself: only the
-		// declared and the mandatory elements are exported (Bulk Data _elements).
-		resources = trimElements(job.resourceType, resources, job.elements[job.resourceType])
 	}
+	// _elements trims the output: only the declared and the mandatory elements
+	// are exported (Bulk Data _elements). Also with de-identification, which
+	// only checks and transforms those elements and leaves the rest as it is.
+	resources = trimElements(job.resourceType, resources, job.elements[job.resourceType])
 
 	var buf bytes.Buffer
 	if err := converter.WriteNDJSON(&buf, resources); err != nil {

@@ -2,6 +2,7 @@ package deident
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -18,6 +19,7 @@ const (
 	KindReference                 // a Reference's own .Reference (singular or []Reference alike) — an opaque leaf
 	KindDate                      // fhir.Date / *fhir.Date
 	KindDateString                // *string holding a FHIR date/dateTime/instant value
+	KindOpaque                    // content Walk cannot enumerate (extensions, narrative): only a none rule can cover it
 )
 
 // Field is one populated, walkable leaf of a FHIR resource.
@@ -25,7 +27,7 @@ type Field struct {
 	Path string
 	Kind FieldKind
 	Get  func() (string, bool) // current serialized value; ok=false if absent
-	Set  func(string)          // writes back a serialized value
+	Set  func(string) error    // writes back a serialized value; an error leaves the field unchanged
 }
 
 var (
@@ -35,26 +37,30 @@ var (
 	identifierType = reflect.TypeOf(fhir.Identifier{})
 )
 
-// skipAlways are BackboneElement envelope fields excluded from the walk at
-// every depth: extensions, whose value is a polymorphic Value[x] union with
-// no fixed path shape (see the implementation plan for this documented
-// limitation).
-var skipAlways = map[string]bool{
+// opaqueAlways are elements, at every depth, whose content has no fixed path
+// shape (an extension's value is a polymorphic value[x] union). Walk surfaces
+// a present one as a single KindOpaque field, so it still needs a rule: an
+// unwalked element would otherwise leave the hospital unchecked.
+var opaqueAlways = map[string]bool{
 	"extension":         true,
 	"modifierExtension": true,
 }
 
+// opaqueAtRoot is the resource-level narrative: free text that can hold
+// anything, including names, so it is surfaced as KindOpaque. Only at the
+// root: CodeableConcept.text and Annotation.text deeper down are ordinary
+// strings and are walked as such.
+var opaqueAtRoot = map[string]bool{
+	"text": true,
+}
+
 // skipAtRoot are DomainResource envelope fields excluded only at the
-// resource root (depth 0) — administrative metadata with no clinical or
-// identifying content. They are deliberately NOT skipped at deeper levels,
-// since the same JSON name is reused for real clinical content elsewhere
-// (e.g. CodeableConcept.text, Annotation.text are unrelated to the
-// resource-level narrative Text and must still be walked).
+// resource root (depth 0): administrative metadata that FENIX itself sets,
+// with no clinical or identifying content.
 var skipAtRoot = map[string]bool{
 	"meta":          true,
 	"implicitRules": true,
 	"language":      true,
-	"text":          true,
 }
 
 var (
@@ -111,7 +117,11 @@ func walkStruct(path string, v reflect.Value, depth int, out *[]Field) {
 			continue
 		}
 		name, ok := jsonName(sf.Tag.Get("json"))
-		if !ok || skipAlways[name] || (depth == 0 && skipAtRoot[name]) {
+		if !ok || (depth == 0 && skipAtRoot[name]) {
+			continue
+		}
+		if opaqueAlways[name] || (depth == 0 && opaqueAtRoot[name]) {
+			appendOpaqueField(path+"."+name, v.Field(i), out)
 			continue
 		}
 		// A nested element's own "id" attribute (Reference.Id, Identifier.Id,
@@ -142,10 +152,10 @@ func walkValue(path string, fv reflect.Value, depth int, out *[]Field) {
 		appendDateTimeField(path, fv, out)
 		return
 	case referenceType:
-		appendReferenceField(path, fv, out)
+		appendReferenceField(path, fv, depth, out)
 		return
 	case identifierType:
-		appendIdentifierField(path, fv, out)
+		appendIdentifierField(path, fv, depth, out)
 		return
 	}
 
@@ -205,7 +215,7 @@ func appendStringField(path string, fv reflect.Value, out *[]Field) {
 		Path: path,
 		Kind: kind,
 		Get:  func() (string, bool) { return val.String(), true },
-		Set:  func(s string) { val.SetString(s) },
+		Set:  func(s string) error { val.SetString(s); return nil },
 	})
 }
 
@@ -218,10 +228,13 @@ func appendDateField(path string, fv reflect.Value, out *[]Field) {
 		Path: path,
 		Kind: KindDate,
 		Get:  func() (string, bool) { return val.Interface().(fhir.Date).String(), true },
-		Set: func(s string) {
-			if parsed, err := fhir.ParseDate(s); err == nil {
-				val.Set(reflect.ValueOf(parsed))
+		Set: func(s string) error {
+			parsed, err := fhir.ParseDate(s)
+			if err != nil {
+				return fmt.Errorf("not a FHIR date")
 			}
+			val.Set(reflect.ValueOf(parsed))
+			return nil
 		},
 	})
 }
@@ -240,26 +253,28 @@ func appendDateTimeField(path string, fv reflect.Value, out *[]Field) {
 		Path: path,
 		Kind: KindDateString,
 		Get:  func() (string, bool) { return val.Interface().(fhir.DateTime).String(), true },
-		Set: func(s string) {
-			if parsed, err := fhir.ParseDateTime(s); err == nil {
-				val.Set(reflect.ValueOf(parsed))
+		Set: func(s string) error {
+			parsed, err := fhir.ParseDateTime(s)
+			if err != nil {
+				return fmt.Errorf("not a FHIR dateTime")
 			}
+			val.Set(reflect.ValueOf(parsed))
+			return nil
 		},
 	})
 }
 
-func appendReferenceField(path string, fv reflect.Value, out *[]Field) {
-	ref := fv.FieldByName("Reference")
-	if ref.IsNil() {
-		return
+// appendReferenceField surfaces a Reference's literal reference as one
+// KindReference field at path itself, and walks the parts that can identify
+// someone on their own: display (often a name), identifier (e.g. a BSN) and
+// extensions. type only names a resource type and is not surfaced.
+func appendReferenceField(path string, fv reflect.Value, depth int, out *[]Field) {
+	if reference := fv.FieldByName("Reference"); !reference.IsNil() {
+		*out = append(*out, pointerStringField(path, KindReference, reference))
 	}
-	ptr := ref
-	*out = append(*out, Field{
-		Path: path,
-		Kind: KindReference,
-		Get:  func() (string, bool) { return *ptr.Interface().(*string), true },
-		Set:  func(s string) { ptr.Set(reflect.ValueOf(&s)) },
-	})
+	walkValue(path+".display", fv.FieldByName("Display"), depth+1, out)
+	walkValue(path+".identifier", fv.FieldByName("Identifier"), depth+1, out)
+	appendOpaqueField(path+".extension", fv.FieldByName("Extension"), out)
 }
 
 func appendCodedField(path string, fv reflect.Value, out *[]Field) {
@@ -281,22 +296,63 @@ func appendCodedField(path string, fv reflect.Value, out *[]Field) {
 			}
 			return strings.Trim(string(b), `"`), true
 		},
-		Set: func(s string) {
-			_ = val.Addr().Interface().(json.Unmarshaler).UnmarshalJSON([]byte(`"` + s + `"`))
+		Set: func(s string) error {
+			if err := val.Addr().Interface().(json.Unmarshaler).UnmarshalJSON([]byte(`"` + s + `"`)); err != nil {
+				return fmt.Errorf("not a valid code for this element")
+			}
+			return nil
 		},
 	})
 }
 
-func appendIdentifierField(path string, fv reflect.Value, out *[]Field) {
-	value := fv.FieldByName("Value")
-	if value.IsNil() {
+// appendIdentifierField surfaces an Identifier's value as one field at path
+// itself, so a rule on "Patient.identifier" acts on the value. Of the rest,
+// only assigner (a Reference, whose display can be a name) and extensions are
+// walked: use, type, system and period describe the kind of identifier, not
+// the person, and a rule on the identifier must not hash them.
+func appendIdentifierField(path string, fv reflect.Value, depth int, out *[]Field) {
+	if value := fv.FieldByName("Value"); !value.IsNil() {
+		*out = append(*out, pointerStringField(path, KindIdentifierSlice, value))
+	}
+	walkValue(path+".assigner", fv.FieldByName("Assigner"), depth+1, out)
+	appendOpaqueField(path+".extension", fv.FieldByName("Extension"), out)
+}
+
+// pointerStringField is a Field over a non-nil *string struct field.
+func pointerStringField(path string, kind FieldKind, pointer reflect.Value) Field {
+	return Field{
+		Path: path,
+		Kind: kind,
+		Get:  func() (string, bool) { return *pointer.Interface().(*string), true },
+		Set:  func(s string) error { pointer.Set(reflect.ValueOf(&s)); return nil },
+	}
+}
+
+// appendOpaqueField surfaces a present element that Walk does not enumerate
+// (see opaqueAlways, opaqueAtRoot) as one KindOpaque field. It has no value to
+// transform: only a none rule can apply to it, any other action fails.
+func appendOpaqueField(path string, fv reflect.Value, out *[]Field) {
+	if isAbsent(fv) {
 		return
 	}
-	ptr := value
 	*out = append(*out, Field{
 		Path: path,
-		Kind: KindIdentifierSlice,
-		Get:  func() (string, bool) { return *ptr.Interface().(*string), true },
-		Set:  func(s string) { ptr.Set(reflect.ValueOf(&s)) },
+		Kind: KindOpaque,
+		Get:  func() (string, bool) { return "", false },
+		Set: func(string) error {
+			return fmt.Errorf("cannot be transformed, only released unchanged by a none rule")
+		},
 	})
+}
+
+// isAbsent reports whether fv is a nil pointer or interface, or an empty
+// slice or map.
+func isAbsent(fv reflect.Value) bool {
+	switch fv.Kind() {
+	case reflect.Ptr, reflect.Interface:
+		return fv.IsNil()
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return fv.Len() == 0
+	}
+	return false
 }

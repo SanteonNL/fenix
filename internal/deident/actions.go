@@ -35,7 +35,8 @@ func ParseFHIRDateish(s string) (t time.Time, layout string, err error) {
 			return t, l, nil
 		}
 	}
-	return time.Time{}, "", fmt.Errorf("deident: %q does not match any known FHIR date/dateTime/instant layout", s)
+	// The value itself stays out of the error: it reaches logs and HTTP responses.
+	return time.Time{}, "", fmt.Errorf("not a FHIR date, dateTime or instant")
 }
 
 // ShiftDate moves t by offsetDays, preserving its time-of-day and location —

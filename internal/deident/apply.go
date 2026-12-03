@@ -38,7 +38,10 @@ type walked struct {
 // Returns the coverage report for every resource considered. If any field is
 // uncovered, no resource is mutated and the returned error names every
 // uncovered path — a request/batch with an uncovered element must not be
-// served or written.
+// served or written. A rule that cannot be applied (a value that does not
+// parse as a date, a hash on a code, a reference that is not "Type/id") also
+// returns an error, naming the path but never the value; resources may then
+// be partly de-identified, so the caller must discard all of them.
 func Deidentify(resources []Resource, rs Ruleset, elements map[string][]string, ctx RunContext, related []fhir.RelatedPerson) ([]Coverage, error) {
 	all := make([]walked, 0, len(resources))
 	var allCoverage []Coverage
@@ -94,10 +97,13 @@ func Deidentify(resources []Resource, rs Ruleset, elements map[string][]string, 
 			if f.Path != idPath {
 				continue
 			}
-			for _, r := range cov.Rules {
-				if r.Action == ActionHash {
-					if old, ok := f.Get(); ok {
-						f.Set(ctx.Hash(old))
+			for _, rule := range cov.Rules {
+				if rule.Action != ActionHash {
+					continue
+				}
+				if old, ok := f.Get(); ok {
+					if err := f.Set(ctx.Hash(old)); err != nil {
+						return allCoverage, fieldError(f, err)
 					}
 				}
 			}
@@ -128,40 +134,59 @@ func Deidentify(resources []Resource, rs Ruleset, elements map[string][]string, 
 			if !ok {
 				continue
 			}
+			var err error
 			if f.Kind == KindReference {
-				applyReferenceHash(f, cov.Rules, ctx)
-				continue
+				err = applyReference(f, cov.Rules, rs, ctx)
+			} else {
+				err = applyField(f, cov.Rules, ctx, linkID)
 			}
-			applyField(f, cov.Rules, ctx, linkID)
+			if err != nil {
+				return allCoverage, fieldError(f, err)
+			}
 		}
 	}
 
 	return allCoverage, nil
 }
 
-// applyReferenceHash hashes the id portion of a reference field covered by a
-// hash rule on the resource type it points at, preserving the resource-type
-// prefix (e.g. "Patient/123" -> "Patient/<hash>"). Every reference to a
-// resource type whose id is hashed is rewritten the same way, automatically
-// — cov.Rules (from rulesHashingResourceType) already only contains rules
-// whose resource type matches this reference's own target type, so a
-// polymorphic reference field pointing at some other, non-hashed type is
-// simply uncovered rather than mismatched here.
-func applyReferenceHash(f Field, rules []Rule, ctx RunContext) {
-	v, ok := f.Get()
+// fieldError names the path of the field a rule could not be applied to, and
+// never its value: the error reaches logs and HTTP responses.
+func fieldError(f Field, err error) error {
+	return fmt.Errorf("deident: %s: %w", f.Path, err)
+}
+
+// applyReference hashes the id portion of a reference, keeping the resource
+// type prefix ("Patient/123" -> "Patient/<hash>"). It does so whenever the
+// ruleset hashes the id of the type the reference points at, whatever rule
+// covers the reference field itself: there is never a legitimate reason to
+// hash a resource's id but leave a reference to it unrewritten, since that
+// would leak the original id. A hash rule on the reference field itself
+// hashes it too, whatever type it points at. A none rule otherwise releases
+// it unchanged; any other action cannot apply to a reference.
+func applyReference(f Field, rules []Rule, rs Ruleset, ctx RunContext) error {
+	reference, ok := f.Get()
 	if !ok {
-		return
+		return nil
 	}
-	rt, id := refType(v), refID(v)
-	if rt == "" || id == "" {
-		return
-	}
-	for _, r := range rules {
-		if r.Action == ActionHash && ruleResourceType(r.Path) == rt {
-			f.Set(rt + "/" + ctx.Hash(id))
-			return
+	targetType, targetID := refType(reference), refID(reference)
+
+	mustHash := len(rulesHashingResourceType(rs, targetType)) > 0
+	for _, rule := range rules {
+		switch rule.Action {
+		case ActionHash:
+			mustHash = true
+		case ActionNone:
+		default:
+			return fmt.Errorf("action %q cannot apply to a reference", rule.Action)
 		}
 	}
+	if !mustHash {
+		return nil
+	}
+	if targetType == "" || targetID == "" {
+		return fmt.Errorf("cannot hash a reference that is not of the form Type/id")
+	}
+	return f.Set(targetType + "/" + ctx.Hash(targetID))
 }
 
 // ruleResourceType extracts the resource type a rule's own id-path names,
@@ -174,58 +199,75 @@ func ruleResourceType(path string) string {
 }
 
 // applyField applies rules (already in canonical execution order) to f in
-// sequence.
-func applyField(f Field, rules []Rule, ctx RunContext, linkID string) {
-	for _, r := range rules {
-		switch r.Action {
+// sequence. It fails when a rule cannot be applied, rather than leave the
+// original value in place.
+func applyField(f Field, rules []Rule, ctx RunContext, linkID string) error {
+	for _, rule := range rules {
+		var err error
+		switch rule.Action {
 		case ActionNone:
 			// no-op — the value is released unchanged, deliberately.
 		case ActionHash:
-			if val, ok := f.Get(); ok {
-				f.Set(ctx.Hash(val))
-			}
+			err = applyHash(f, ctx)
 		case ActionShift:
-			applyDateTransform(f, func(t time.Time) time.Time {
-				return ShiftDate(t, ctx.ShiftOffsetDays(linkID, *r.MaxDays))
-			}, true)
+			offsetDays := ctx.ShiftOffsetDays(linkID, *rule.MaxDays)
+			err = applyDateTransform(f, func(t time.Time) time.Time { return ShiftDate(t, offsetDays) }, true)
 		case ActionFirstOfMonth:
-			applyDateTransform(f, FirstOfMonth, false)
+			err = applyDateTransform(f, FirstOfMonth, false)
 		case ActionClampAge:
-			applyDateTransform(f, func(t time.Time) time.Time {
-				return ClampAge(t, *r.MinAge, *r.MaxAge, time.Now())
+			err = applyDateTransform(f, func(t time.Time) time.Time {
+				return ClampAge(t, *rule.MinAge, *rule.MaxAge, time.Now())
 			}, false)
+		default:
+			err = fmt.Errorf("unknown action %q", rule.Action)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", rule.Action, err)
 		}
 	}
+	return nil
+}
+
+func applyHash(f Field, ctx RunContext) error {
+	if f.Kind == KindOpaque {
+		return f.Set("")
+	}
+	value, ok := f.Get()
+	if !ok {
+		return nil
+	}
+	return f.Set(ctx.Hash(value))
 }
 
 // applyDateTransform parses f's current value, applies transform, and
 // writes the result back. preserveLayout keeps shift's original granularity
 // (a dateTime with a time component stays a dateTime); first-of-month and
 // clamp-age always write back a plain date, since both intentionally
-// collapse to date-level precision.
-func applyDateTransform(f Field, transform func(time.Time) time.Time, preserveLayout bool) {
-	val, ok := f.Get()
+// collapse to date-level precision. A value that is not a FHIR date is an
+// error: leaving it as it is would release it untransformed.
+func applyDateTransform(f Field, transform func(time.Time) time.Time, preserveLayout bool) error {
+	if f.Kind == KindOpaque {
+		return f.Set("")
+	}
+	value, ok := f.Get()
 	if !ok {
-		return
+		return nil
 	}
 	if f.Kind == KindDate {
-		t, err := time.Parse(dateOnlyLayout, val)
+		parsed, err := time.Parse(dateOnlyLayout, value)
 		if err != nil {
-			return
+			return fmt.Errorf("not a FHIR date")
 		}
-		f.Set(transform(t).Format(dateOnlyLayout))
-		return
+		return f.Set(transform(parsed).Format(dateOnlyLayout))
 	}
-	t, layout, err := ParseFHIRDateish(val)
+	parsed, layout, err := ParseFHIRDateish(value)
 	if err != nil {
-		return
+		return err
 	}
-	out := transform(t)
-	if preserveLayout {
-		f.Set(out.Format(layout))
-	} else {
-		f.Set(out.Format(dateOnlyLayout))
+	if !preserveLayout {
+		layout = dateOnlyLayout
 	}
+	return f.Set(transform(parsed).Format(layout))
 }
 
 // resolvePatientAnchor finds the original id of the patient a resource is
@@ -280,13 +322,24 @@ func linkIDFor(w walked, related []fhir.RelatedPerson) string {
 // restrictToDeclared keeps only fields whose top-level element (the segment
 // right after resourceType, e.g. "code" in "Observation.code.coding.system")
 // is named in declared — matching FHIR _elements semantics, where selecting
-// a composite element includes its whole subtree. "id" is always kept
-// regardless of declared, since Bulk Data _elements never excludes it.
+// a composite element includes its whole subtree. A choice element
+// "value[x]" keeps every typed variant (valueQuantity, valueString, ...).
+// "id" is always kept regardless of declared, since Bulk Data _elements
+// never excludes it.
+//
+// declared must name every element the caller actually releases, including
+// the ones it keeps without being asked (such as the elements FHIR requires):
+// a field dropped here is neither checked nor transformed, so the caller must
+// remove it from the output.
 func restrictToDeclared(resourceType string, fields []Field, declared []string) []Field {
-	allowed := make(map[string]bool, len(declared)+1)
-	allowed["id"] = true
-	for _, d := range declared {
-		allowed[d] = true
+	allowed := map[string]bool{"id": true}
+	var choices []string
+	for _, element := range declared {
+		if base, isChoice := strings.CutSuffix(element, "[x]"); isChoice {
+			choices = append(choices, base)
+		} else {
+			allowed[element] = true
+		}
 	}
 	prefix := resourceType + "."
 	out := fields[:0]
@@ -296,9 +349,20 @@ func restrictToDeclared(resourceType string, fields []Field, declared []string) 
 		if i := strings.Index(rest, "."); i >= 0 {
 			top = rest[:i]
 		}
-		if allowed[top] {
+		if allowed[top] || isChoiceVariant(top, choices) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// isChoiceVariant reports whether element is a typed variant of one of the
+// choice elements: valueQuantity or valueString for "value".
+func isChoiceVariant(element string, choices []string) bool {
+	for _, choice := range choices {
+		if rest, ok := strings.CutPrefix(element, choice); ok && rest != "" && rest[0] >= 'A' && rest[0] <= 'Z' {
+			return true
+		}
+	}
+	return false
 }

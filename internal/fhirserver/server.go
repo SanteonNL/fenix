@@ -319,13 +319,17 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	declaredElements := splitElements(fhirParams["_elements"])
 	if s.deidentRuleset != nil {
-		if err := s.deidentify(resourceType, resources, fhirParams["_elements"]); err != nil {
+		if err := s.deidentify(resourceType, resources, declaredElements); err != nil {
 			s.log.Error().Err(err).Str("resourceType", resourceType).Msg("De-identification failed")
 			fhirError(w, fmt.Sprintf("de-identification failed: %v", err), http.StatusUnprocessableEntity)
 			return
 		}
 	}
+	// De-identification only checks and transforms the elements _elements
+	// asks for, so the rest must go: trimming is what releases only those.
+	resources = trimElements(resourceType, resources, declaredElements)
 
 	// Wrap in a FHIR Bundle (searchset)
 	entries := make([]map[string]interface{}, len(resources))
@@ -616,10 +620,10 @@ func isMissingTable(err error) bool {
 // resource type it returns, via deidentifyWithRunID below — same fix the
 // CLI batch path already has (one RunID per CLI invocation, see
 // cmd/fenix/main.go).
-func (s *Server) deidentify(resourceType string, resources []interface{}, rawElements string) error {
+func (s *Server) deidentify(resourceType string, resources []interface{}, declaredElements []string) error {
 	var elements map[string][]string
-	if rawElements != "" {
-		elements = map[string][]string{resourceType: strings.Split(rawElements, ",")}
+	if len(declaredElements) > 0 {
+		elements = map[string][]string{resourceType: declaredElements}
 	}
 	return s.deidentifyWithRunID(resources, elements, uuid.NewString())
 }
@@ -628,6 +632,10 @@ func (s *Server) deidentify(resourceType string, resources []interface{}, rawEle
 // and a pre-built elements map (keyed by resourceType, so a caller — e.g.
 // $export — can de-identify several resource types under one RunID and
 // still restrict _elements per type).
+//
+// The caller must trim the resources afterwards with trimElements and the
+// same declared elements: de-identification leaves the elements outside them
+// as they are.
 func (s *Server) deidentifyWithRunID(resources []interface{}, elements map[string][]string, runID string) error {
 	deidResources := make([]deident.Resource, len(resources))
 	for i, r := range resources {
@@ -636,8 +644,41 @@ func (s *Server) deidentifyWithRunID(resources []interface{}, elements map[strin
 	}
 
 	ctx := deident.RunContext{Key: s.deidentKey, RunID: runID}
-	_, err := deident.Deidentify(deidResources, *s.deidentRuleset, elements, ctx, nil)
+	_, err := deident.Deidentify(deidResources, *s.deidentRuleset, releasedElements(elements), ctx, nil)
 	return err
+}
+
+// releasedElements adds to each resource type's declared elements the ones
+// trimElements keeps without being asked: the elements FHIR requires for the
+// type. De-identification must check exactly what trimming releases.
+func releasedElements(declared map[string][]string) map[string][]string {
+	if declared == nil {
+		return nil
+	}
+	released := make(map[string][]string, len(declared))
+	for resourceType, elements := range declared {
+		if len(elements) == 0 {
+			continue // trimElements keeps everything, so everything is checked
+		}
+		withMandatory := append([]string{}, elements...)
+		for name := range converter.MandatoryElements(resourceType) {
+			withMandatory = append(withMandatory, name)
+		}
+		released[resourceType] = withMandatory
+	}
+	return released
+}
+
+// splitElements splits an _elements parameter ("code,value[x]") into element
+// names; empty gives nil.
+func splitElements(raw string) []string {
+	var elements []string
+	for _, element := range strings.Split(raw, ",") {
+		if element = strings.TrimSpace(element); element != "" {
+			elements = append(elements, element)
+		}
+	}
+	return elements
 }
 
 // writeCompiledQueries writes each rendered query to dir/{resourceType}_{name}.sql

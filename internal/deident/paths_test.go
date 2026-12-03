@@ -58,9 +58,14 @@ func TestWalkPatientLeafFields(t *testing.T) {
 		}
 	}
 
-	for _, skipped := range []string{"Patient.meta", "Patient.text", "Patient.extension"} {
-		if _, ok := fieldByPath(fields, skipped); ok {
-			t.Fatalf("expected %q to be excluded from the walk", skipped)
+	if _, ok := fieldByPath(fields, "Patient.meta"); ok {
+		t.Fatal("expected Patient.meta to be excluded from the walk")
+	}
+	// The narrative and extensions can hold anything, so they are surfaced as
+	// opaque fields that need a rule, not skipped.
+	for _, opaque := range []string{"Patient.text", "Patient.extension"} {
+		if f, ok := fieldByPath(fields, opaque); !ok || f.Kind != KindOpaque {
+			t.Fatalf("expected %q as KindOpaque, got %+v ok=%v", opaque, f, ok)
 		}
 	}
 }
