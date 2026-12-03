@@ -550,13 +550,13 @@ func (fc *FHIRConverter) buildResource(resourceID string, resResult ResourceResu
 	}
 
 	// Apply concept mappings driven by FHIR profile bindings
-	var unmapped []unmappedCode
-	applyConceptMappings(raw, rootPath, fc.profile, fc.conceptMap, func(u unmappedCode) { unmapped = append(unmapped, u) })
+	var codes []codeNote // every bound code and what its concept map made of it
+	applyConceptMappings(raw, rootPath, fc.profile, fc.conceptMap, func(u codeNote) { codes = append(codes, u) })
 	fc.mapObservationAnswers(rootPath, raw)
 
 	// Validate by round-tripping through the typed fhir.* struct.
 	validated, err := validateThroughStruct(raw, fc.logger)
-	fc.reportFindings(resourceID, rootPath, raw, err, unmapped...)
+	fc.reportFindings(resourceID, rootPath, raw, err, codes...)
 	if err != nil {
 		// raw is logged as it stands after concept mapping and coercion — the
 		// state that failed validation.

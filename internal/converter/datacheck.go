@@ -55,7 +55,7 @@ func (fc *FHIRConverter) FlushFindingsAs(dir, runID, source, query, dataset stri
 // and codes), and how it conforms to the loaded profile. raw is the resource
 // after validateThroughStruct, i.e. coerced and with single values wrapped in
 // arrays where the model expects them.
-func (fc *FHIRConverter) reportFindings(resourceID, rootPath string, raw map[string]interface{}, structErr error, unmapped ...unmappedCode) {
+func (fc *FHIRConverter) reportFindings(resourceID, rootPath string, raw map[string]interface{}, structErr error, codes ...codeNote) {
 	if fc.findings == nil {
 		return
 	}
@@ -93,7 +93,10 @@ func (fc *FHIRConverter) reportFindings(resourceID, rootPath string, raw map[str
 	}
 
 	// A source code with no mapping is not invalid, but the data is not what the map intends: a warning.
-	for _, u := range unmapped {
+	// Every code that went through a concept map is counted per element (source code → target), so the
+	// dashboard can show how often each mapping was applied in this run.
+	var mapped []findings.MappingNote
+	for _, u := range codes {
 		rel := strings.TrimPrefix(u.path, rootPath+".")
 		path := rootPath
 		if rel != u.path {
@@ -105,6 +108,12 @@ func (fc *FHIRConverter) reportFindings(resourceID, rootPath string, raw map[str
 		if u.code == "" {
 			u.code = "(empty)"
 		}
+		if u.viaMap() {
+			mapped = append(mapped, findings.MappingNote{Path: path, Code: u.code, Target: u.target, Status: u.status})
+		}
+		if !u.unmapped() {
+			continue
+		}
 		switch u.status {
 		case MapDefault:
 			report(findings.Warning, findings.CodeDataUnmapped, path, fmt.Sprintf("no mapping for this source code; the concept map's default (%q) replaces it", u.target), u.code)
@@ -114,6 +123,7 @@ func (fc *FHIRConverter) reportFindings(resourceID, rootPath string, raw map[str
 			report(findings.Warning, findings.CodeDataUnmappedNone, path, "no mapping for this source code and the concept map has no default; it is passed through unchanged", u.code)
 		}
 	}
+	fc.findings.AddMappings(rootPath, mapped)
 
 	// An Observation value has to fit the ObservationDefinition of its code: right kind of value, and for a
 	// coded one a valid answer for that code. The finding names the combination, e.g. "MCD_L: P1".

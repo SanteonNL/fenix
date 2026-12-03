@@ -61,6 +61,11 @@ type Record struct {
 	Max      string `json:"max,omitempty"`
 	Note     string `json:"note,omitempty"` // why the values are not listed
 
+	// kind = mapping: what the concept maps did with the codes of one element (Path) in
+	// this run, counted as they were applied. Count is all occurrences, OtherValues the
+	// occurrences beyond the cap of distinct codes kept.
+	Mapped []MappedCode `json:"mapped,omitempty"`
+
 	// kind = summary. Examples and Samples then hold a few clean resources (no
 	// finding at all), to compare with the ones a finding shows.
 	Seen    int  `json:"seen,omitempty"`    // resources of this type that were built
@@ -113,6 +118,7 @@ type Collector struct {
 	vals  map[key]*valueTally
 	stats map[string]*typeStats
 	prof  *ProfileTally
+	maps  map[string]*mappingTally // per element: codes that went through a concept map
 }
 
 func NewCollector() *Collector {
@@ -279,7 +285,7 @@ func (c *Collector) NotClean(resourceType, id string) {
 func (c *Collector) Empty() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.by) == 0 && len(c.stats) == 0 && c.prof == nil
+	return len(c.by) == 0 && len(c.stats) == 0 && c.prof == nil && len(c.maps) == 0
 }
 
 // Drain returns everything collected so far as records stamped with the run
@@ -287,8 +293,8 @@ func (c *Collector) Empty() bool {
 // the per-type summaries.
 func (c *Collector) Drain(runID, source, query string, now time.Time) []Record {
 	c.mu.Lock()
-	by, vals, stats, prof := c.by, c.vals, c.stats, c.prof
-	c.by, c.vals, c.stats, c.prof = map[key]*Record{}, map[key]*valueTally{}, map[string]*typeStats{}, nil
+	by, vals, stats, prof, maps := c.by, c.vals, c.stats, c.prof, c.maps
+	c.by, c.vals, c.stats, c.prof, c.maps = map[key]*Record{}, map[key]*valueTally{}, map[string]*typeStats{}, nil, nil
 	c.mu.Unlock()
 
 	out := make([]Record, 0, len(by)+len(stats))
@@ -330,6 +336,10 @@ func (c *Collector) Drain(runID, source, query string, now time.Time) []Record {
 			Seen: s.seen, Skipped: s.skipped, Clean: &clean, Examples: s.examples, Samples: s.samples})
 	}
 	for _, r := range profileRecords(prof, c.ProfileMaxDistinct, c.ProfileSkip) {
+		r.RunID, r.Time, r.Source, r.Query = runID, now, source, query
+		out = append(out, r)
+	}
+	for _, r := range mappingRecords(maps) {
 		r.RunID, r.Time, r.Source, r.Query = runID, now, source, query
 		out = append(out, r)
 	}

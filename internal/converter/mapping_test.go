@@ -76,15 +76,32 @@ func TestUnmappedSourceCodeIsAWarning(t *testing.T) {
 	fc.SetFindings(c)
 	for _, g := range []string{"man", "man", "M", "vrouw"} {
 		raw := map[string]any{"resourceType": "Patient", "gender": g}
-		var unmapped []unmappedCode
-		applyConceptMappings(raw, "Patient", p, cms, func(u unmappedCode) { unmapped = append(unmapped, u) })
+		var unmapped []codeNote
+		applyConceptMappings(raw, "Patient", p, cms, func(u codeNote) { unmapped = append(unmapped, u) })
 		_, err := validateThroughStruct(raw, zerolog.Nop())
 		fc.reportFindings("p-"+g, "Patient", raw, err, unmapped...)
 	}
-	var f findings.Record
+	var f, mr findings.Record
 	for _, r := range c.Drain("run", "src", "q", time.Time{}) {
-		if r.Kind == "finding" {
+		switch r.Kind {
+		case "finding":
 			f = r
+		case "mapping":
+			mr = r
+		}
+	}
+	// every code that went through the map is counted, the mapped one too
+	if mr.Path != "Patient.gender" || mr.Resource != "Patient" || mr.Count != 4 || len(mr.Mapped) != 3 {
+		t.Fatalf("mapping record: %+v", mr)
+	}
+	wantMapped := []findings.MappedCode{
+		{Code: "man", Target: "unknown", Status: MapDefault, Count: 2},
+		{Code: "M", Target: "male", Status: MapMapped, Count: 1},
+		{Code: "vrouw", Target: "unknown", Status: MapDefault, Count: 1},
+	}
+	for i, w := range wantMapped {
+		if mr.Mapped[i] != w {
+			t.Errorf("mapped[%d] = %+v, want %+v", i, mr.Mapped[i], w)
 		}
 	}
 	if f.Code != findings.CodeDataUnmapped || f.Severity != findings.Warning || f.Path != "Patient.gender" || f.Count != 3 {
@@ -168,13 +185,13 @@ func TestValueSetMembersNeedNoMapping(t *testing.T) {
 func TestValueSetIncludingAnotherValueSet(t *testing.T) {
 	const binding = "https://ig/ValueSet/sb-ibd-procedure-code"
 	const list = "https://ig/ValueSet/ibd-verrichting-codes-nza"
-	check := func(s *ConceptMapService, code string) []unmappedCode {
+	check := func(s *ConceptMapService, code string) []codeNote {
 		p := NewProfileService(zerolog.Nop())
 		p.pathToValueset["Procedure.code"] = binding
 		p.pathToStrength["Procedure.code"] = "required"
 		raw := map[string]any{"resourceType": "Procedure", "code": map[string]any{"coding": []any{map[string]any{"system": "x", "code": code}}}}
-		var got []unmappedCode
-		applyConceptMappings(raw, "Procedure", p, s, func(u unmappedCode) { got = append(got, u) })
+		var got []codeNote
+		applyConceptMappings(raw, "Procedure", p, s, func(u codeNote) { got = append(got, u) })
 		return got
 	}
 	bindingJSON := `{"resourceType":"ValueSet","id":"sb-ibd-procedure-code","url":"` + binding + `","compose":{"include":[{"valueSet":["` + list + `"]}]}}`
@@ -228,13 +245,13 @@ func TestCodeOutsideTheValueSetWithoutConceptMapIsAWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	check := func(vs, strength, code string) []unmappedCode {
+	check := func(vs, strength, code string) []codeNote {
 		p := NewProfileService(zerolog.Nop())
 		p.pathToValueset["Observation.code"] = vs
 		p.pathToStrength["Observation.code"] = strength
 		raw := map[string]any{"resourceType": "Observation", "code": map[string]any{"coding": []any{map[string]any{"system": "x", "code": code}}}}
-		var got []unmappedCode
-		applyConceptMappings(raw, "Observation", p, s, func(u unmappedCode) { got = append(got, u) })
+		var got []codeNote
+		applyConceptMappings(raw, "Observation", p, s, func(u codeNote) { got = append(got, u) })
 		return got
 	}
 

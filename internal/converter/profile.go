@@ -123,13 +123,14 @@ func (p *ProfileService) StrictBinding(fhirPath string) bool {
 // ConceptMapService.Translate), so entries from different source systems
 // that happen to share a literal code value cannot be disambiguated.
 //
-// unmapped, when not nil, is told about every source code that has no explicit
-// mapping although a concept map exists for its valueset: the code, how it was
-// treated (MapDefault: replaced by the fallback, MapNone: left as it is) and the
-// path of the element holding the code. For a required or extensible binding it
-// is also told about a code outside the valueset when no concept map targets it
-// (MapNoMap).
-func applyConceptMappings(raw map[string]any, currentPath string, profile *ProfileService, concepts *ConceptMapService, unmapped func(unmappedCode)) {
+// unmapped, when not nil, is told about every source code that went through a
+// concept map: the code, what it became, how it was treated (MapValid: already a
+// target code, MapMapped: an explicit mapping, MapDefault: replaced by the
+// fallback, MapNone: left as it is) and the path of the element holding the code.
+// For a required or extensible binding it is also told about a code outside the
+// valueset when no concept map targets it (MapNoMap). Callers that only care
+// about the codes without a mapping check codeNote.unmapped.
+func applyConceptMappings(raw map[string]any, currentPath string, profile *ProfileService, concepts *ConceptMapService, unmapped func(codeNote)) {
 	if profile == nil || concepts == nil {
 		return
 	}
@@ -140,7 +141,7 @@ func applyConceptMappings(raw map[string]any, currentPath string, profile *Profi
 		note := unmapped
 		if unmapped != nil && vsURI != "" && !profile.StrictBinding(childPath) {
 			// a preferred or example binding: other codes are fine without a concept map
-			note = func(u unmappedCode) {
+			note = func(u codeNote) {
 				if u.status != MapNoMap {
 					unmapped(u)
 				}
@@ -154,7 +155,7 @@ func applyConceptMappings(raw map[string]any, currentPath string, profile *Profi
 				if status == MapMapped || status == MapDefault {
 					raw[field] = mapped
 				}
-				noteUnmapped(note, childPath, v, mapped, status)
+				noteCode(note, childPath, v, mapped, status)
 			}
 		case []byte:
 			if vsURI != "" {
@@ -162,7 +163,7 @@ func applyConceptMappings(raw map[string]any, currentPath string, profile *Profi
 				if status == MapMapped || status == MapDefault {
 					raw[field] = mapped
 				}
-				noteUnmapped(note, childPath, string(v), mapped, status)
+				noteCode(note, childPath, string(v), mapped, status)
 			}
 		case map[string]any:
 			if vsURI != "" {
@@ -191,7 +192,7 @@ func applyConceptMappings(raw map[string]any, currentPath string, profile *Profi
 // validateThroughStruct's normalizeNestedArrays, which is what wraps a
 // single row's coding into an array to match the FHIR struct's []Coding
 // field — so both shapes have to be handled here.
-func translateCodingLike(v map[string]any, vsURI string, concepts *ConceptMapService, path string, unmapped func(unmappedCode)) {
+func translateCodingLike(v map[string]any, vsURI string, concepts *ConceptMapService, path string, unmapped func(codeNote)) {
 	if codingsRaw, ok := v["coding"]; ok {
 		switch codings := codingsRaw.(type) {
 		case []any:
@@ -215,13 +216,13 @@ func translateCodingLike(v map[string]any, vsURI string, concepts *ConceptMapSer
 // Leaving system stale would otherwise be actively wrong: a translated code
 // from a different code system (e.g. a LOINC code) left under the source's
 // original system URI misrepresents what the code actually is.
-func translateCode(m map[string]any, vsURI string, concepts *ConceptMapService, path string, unmapped func(unmappedCode)) {
+func translateCode(m map[string]any, vsURI string, concepts *ConceptMapService, path string, unmapped func(codeNote)) {
 	code, ok := m["code"].(string)
 	if !ok {
 		return
 	}
 	mapped, display, system, status := concepts.TranslateStatus(vsURI, code)
-	noteUnmapped(unmapped, path, code, mapped, status)
+	noteCode(unmapped, path, code, mapped, status)
 	if status != MapMapped && status != MapDefault {
 		return
 	}
@@ -244,18 +245,31 @@ func rawToString(val any) string {
 	return ""
 }
 
-// unmappedCode is a source code the concept map of its valueset has no mapping for.
-type unmappedCode struct {
+// codeNote is a source code at an element bound to a valueset, and what the
+// concept map of that valueset made of it.
+type codeNote struct {
 	path   string // element holding the code, e.g. "Patient.gender" or "Observation.code.coding.code"
 	code   string // the source code
-	target string // what it became: the map's fallback (status MapDefault), or the code itself (MapNone, MapNoMap)
-	status string // MapDefault, MapNone or MapNoMap
+	target string // what it became: the mapped code (MapMapped), the map's fallback (MapDefault), or the code itself
+	status string // MapValid, MapMapped, MapDefault, MapNone or MapNoMap
 }
 
-// noteUnmapped tells unmapped about a code that was not explicitly mapped.
-func noteUnmapped(unmapped func(unmappedCode), path, code, target, status string) {
-	if unmapped == nil || (status != MapDefault && status != MapNone && status != MapNoMap) {
+// unmapped reports whether the code has no explicit mapping (and is not a valid target code either).
+func (n codeNote) unmapped() bool {
+	return n.status == MapDefault || n.status == MapNone || n.status == MapNoMap
+}
+
+// viaMap reports whether a concept map handled the code: it targets the code's valueset.
+func (n codeNote) viaMap() bool {
+	return n.status == MapValid || n.status == MapMapped || n.status == MapDefault || n.status == MapNone
+}
+
+// noteCode tells note about a code that went through a concept map, or that
+// has none although its binding asks for one (MapNoMap). A code at an element
+// without a concept map that is fine as it is (status "") is not reported.
+func noteCode(note func(codeNote), path, code, target, status string) {
+	if note == nil || status == "" {
 		return
 	}
-	unmapped(unmappedCode{path: path, code: code, target: target, status: status})
+	note(codeNote{path: path, code: code, target: target, status: status})
 }

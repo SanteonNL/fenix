@@ -256,7 +256,7 @@ function ingest(records, keep) {
     // observation.sql, ...), an $export covers several resource types
     const key = r.run_id;
     let e = byKey.get(key);
-    if (!e) byKey.set(key, e = { key, run_id: r.run_id, source: r.source || "", dataset: "", queries: new Set(), time: r.time, findings: [], allFindings: [], seen: {}, profile: new Map() });
+    if (!e) byKey.set(key, e = { key, run_id: r.run_id, source: r.source || "", dataset: "", queries: new Set(), time: r.time, findings: [], allFindings: [], seen: {}, profile: new Map(), mapping: new Map() });
     if (r.query) e.queries.add(r.query);
     if (r.dataset) e.dataset = r.dataset; // the name of the exported Group
     if (r.time && (!e.time || r.time < e.time)) e.time = r.time;
@@ -271,6 +271,9 @@ function ingest(records, keep) {
     else if (r.kind === "profile") {
       const have = e.profile.get(r.path);
       if (have) mergeProfile(have, r); else e.profile.set(r.path, { ...r, values: r.values && r.values.map(v => ({ ...v })) });
+    } else if (r.kind === "mapping") {
+      const have = e.mapping.get(r.path);
+      if (have) mergeMapping(have, r); else e.mapping.set(r.path, { ...r, mapped: (r.mapped || []).map(c => ({ ...c })) });
     }
   }
   // a run can be written in several pieces (the API server flushes every so often): one finding per rule and path
@@ -351,6 +354,30 @@ function mergeProfile(into, r) {
     into.note = into.note || r.note;
   }
 }
+
+/* what the concept maps did at an element, written in several pieces: the counts per code add up */
+function mergeMapping(into, r) {
+  into.count = (into.count || 0) + (r.count || 0);
+  into.other_values = (into.other_values || 0) + (r.other_values || 0);
+  for (const c of r.mapped || []) {
+    const x = into.mapped.find(y => y.code === c.code && y.target === c.target && y.status === c.status);
+    if (x) x.count += c.count; else into.mapped.push({ ...c });
+  }
+  into.mapped.sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+}
+
+/* a mapping record summed up: occurrences per status (valid, mapped, default, none) and the entries per source code */
+function mapSummary(rec) {
+  const s = { valid: 0, mapped: 0, default: 0, none: 0, total: (rec && rec.count) || 0, other: (rec && rec.other_values) || 0, byCode: new Map() };
+  for (const c of (rec && rec.mapped) || []) {
+    s[c.status] = (s[c.status] || 0) + c.count;
+    if (!s.byCode.has(c.code)) s.byCode.set(c.code, []);
+    s.byCode.get(c.code).push(c);
+  }
+  return s;
+}
+/* occurrences per source code, for a values table */
+const codeCounts = s => new Map([...s.byCode].map(([c, l]) => [c, l.reduce((n, x) => n + x.count, 0)]));
 
 /* ---------- codes without a mapping: status, editor links, the ignore list ---------- */
 const enc = encodeURIComponent;
@@ -476,10 +503,12 @@ function definitionColumn(rule, defs) {
 const editorLink = (file, code) => "/conceptmaps#edit=" + enc(file) + "&code=" + enc(code) + "&back=" + enc("/findings");
 
 /* the "Concept map" cell of one source code */
+const mapLink = (code, r, m, label) => h("a", { class: "maplink", href: r && r.file ? editorLink(r.file, code) : "/conceptmaps#new=" + enc(m.valueset) + "&code=" + enc(code) + "&back=" + enc("/findings"), onclick: saveNav }, label);
+
 function mapCell(path, code, r, m) {
   if (!r) return h("span", { class: "muted small" }, "…");
   const key = ikey(path, code), ign = state.ignored.has(key);
-  const link = label => h("a", { class: "maplink", href: r.file ? editorLink(r.file, code) : "/conceptmaps#new=" + enc(m.valueset) + "&code=" + enc(code) + "&back=" + enc("/findings"), onclick: saveNav }, label);
+  const link = label => mapLink(code, r, m, label);
   if (r.status === "valid") return h("span", { class: "muted small" }, "✓ valid target code");
   if (r.status === "mapped") return h("span", {}, "→ ", h("code", {}, r.target), " ", link("edit"));
   return h("span", { class: "mapcell" },
@@ -508,6 +537,67 @@ function mapColumn(path, m) {
   if (!m || !m.bound || !m.has_map) return null;
   const byCode = new Map(m.codes.map(c => [c.code, c]));
   return { head: "Concept map", cell: n => (n.startsWith("(") ? null : mapCell(path, n, byCode.get(n), m)), dim: n => state.ignored.has(ikey(path, n)) };
+}
+
+/* The concept map column from what the run recorded (rs, see mapSummary): per source code its target and how
+   often it was applied. The edit / map-it links come from the map as it is now (m, may still be loading);
+   a code the map now treats differently than in the run says so. */
+function recordedColumn(path, rs, m) {
+  const live = new Map(((m && m.codes) || []).map(c => [c.code, c]));
+  const times = n => h("span", { class: "muted small" }, " · " + fmt(n) + "×");
+  const unmappedNow = r => r && (r.status === "default" || r.status === "none");
+  const one = (code, c) => {
+    const r = live.get(code), canLink = m && m.bound;
+    if (c.status === "mapped") return h("span", {}, "→ ", h("code", {}, c.target), times(c.count), canLink ? [" ", mapLink(code, r, m, "edit")] : null);
+    if (c.status === "valid") return h("span", { class: "muted small" }, "✓ valid target code", times(c.count));
+    // default or none in the run: the select / map-it cell while the map still leaves it unmapped
+    return h("span", {}, unmappedNow(r) && canLink ? mapCell(path, code, r, m) : h("span", { class: "badge warn" }, c.status === "default" ? "default → " + c.target : "not mapped"), times(c.count));
+  };
+  return {
+    head: "Concept map (this run)",
+    dim: n => state.ignored.has(ikey(path, n)),
+    cell: n => {
+      if (n.startsWith("(")) return null;
+      const got = rs.byCode.get(n), r = live.get(n);
+      if (!got) return m && m.bound ? mapCell(path, n, r, m) : h("span", { class: "muted small" }, "not through a concept map in this run");
+      const changed = r && r.status === "mapped" && !got.some(c => c.status === "mapped" && c.target === r.target);
+      return h("span", {}, got.map((c, i) => [i ? h("br") : null, one(n, c)]),
+        changed ? h("div", { class: "muted small" }, "the map now gives → ", h("code", {}, r.target), " (next run)") : null);
+    },
+  };
+}
+
+/* the Mapped / Not mapped tiles from what the run recorded; cs is the compared run's summary (or null) */
+function mappedTiles(path, rs, cs) {
+  const ign = s => [...s.byCode].reduce((n, [code, l]) => n + (state.ignored.has(ikey(path, code)) ? l.filter(c => c.status === "default" || c.status === "none").reduce((k, c) => k + c.count, 0) : 0), 0);
+  const notMapped = s => s.default + s.none - ign(s);
+  return [
+    stat("Mapped", fmt(rs.mapped) + " (" + pct(rs.mapped, rs.total) + ")", cs ? deltaEl(rs.mapped, cs.mapped) : h("span", { class: "muted small" }, "of " + fmt(rs.total) + " codes through the map")),
+    rs.valid ? stat("Already valid", fmt(rs.valid) + " (" + pct(rs.valid, rs.total) + ")", cs ? deltaEl(rs.valid, cs.valid) : null) : null,
+    stat("Not mapped", fmt(notMapped(rs)) + " (" + pct(notMapped(rs), rs.total) + ")", cs ? deltaEl(notMapped(rs), notMapped(cs))
+      : h("span", { class: "muted small" }, rs.default ? fmt(rs.default) + " to the default" + (rs.none ? ", " + fmt(rs.none) + " passed through" : "") : "passed through")),
+  ];
+}
+
+/* An element that went through a concept map in this run but has no contents card (findings.profile is off):
+   how often each source code was mapped, and onto what. Closed it shows the totals; click it to open. */
+function mappingCard(rec, cRec, comparing) {
+  const path = rec.path, rs = mapSummary(rec), cs = cRec ? mapSummary(cRec) : null;
+  const open = state.openFields.has(path);
+  const head = h("div", { class: "head toggle", onclick: () => { open ? state.openFields.delete(path) : state.openFields.add(path); renderDetail(); } },
+    h("span", { class: "caret" }, open ? "▾" : "▸"), h("code", { class: "fpath" }, path), h("b", {}, "Concept mapping"),
+    h("span", { class: "muted small" }, fmt(rs.total) + " codes · " + fmt(rs.mapped) + " mapped (" + pct(rs.mapped, rs.total) + ") · " + fmt(rs.default + rs.none) + " not mapped"));
+  if (!open) return h("div", { class: "fcard" }, head);
+  const m = mappingFor(path, [...rs.byCode.keys()]);
+  const bound = m && m.bound ? h("div", { class: "small muted", style: "margin:4px 0 8px" }, "Bound to ", h("code", {}, m.valueset.split("/").pop()),
+    m.has_map ? [" · concept map ", m.files.map(f => h("code", { style: "margin-right:6px" }, f))] : " · no concept map targets it now") : null;
+  return h("div", { class: "fcard" }, head,
+    h("div", { class: "body" }, h("div", { class: "small muted", style: "margin-top:4px" }, "As the concept maps were applied in this run: each source code, what it became and how often."),
+      h("div", { class: "stats" }, stat("Codes through the map", fmt(rs.total), cs ? deltaEl(rs.total, cs.total) : null), ...mappedTiles(path, rs, cs)),
+      bound,
+      m && m.bound && m.has_map ? bulkBar(path, m) : null,
+      valuesTable(codeCounts(rs), cs ? codeCounts(cs) : new Map(), rs.total, cs ? cs.total : 0, comparing, "neutral", "Times", recordedColumn(path, rs, m)),
+      rs.other ? h("div", { class: "small muted", style: "margin-top:4px" }, fmt(rs.other) + " more occurrences of codes not listed (too many distinct codes)") : null));
 }
 
 /* ---------- codes a dataset filters on that the data does not hold (FX-DATA-042) ---------- */
@@ -1033,7 +1123,12 @@ function renderDetail() {
 
   // what the source delivered per field: click a field to see its values and how its concept map treats them
   const profs = [...exp.profile.values()].filter(p => (p.resource_type || p.path.split(".")[0]) === model).sort((a, b) => a.path.localeCompare(b.path));
-  if (profs.length) box.append(h("h2", { style: "margin-top:14px" }, "Contents per field"), ...profs.map(p => contentsCard(p, cmp && cmp.profile.get(p.path))));
+  if (profs.length) box.append(h("h2", { style: "margin-top:14px" }, "Contents per field"),
+    ...profs.map(p => contentsCard(p, cmp && cmp.profile.get(p.path), exp.mapping.get(p.path), cmp && cmp.mapping.get(p.path))));
+
+  // fields that went through a concept map in this run without a contents card (findings.profile off): how often each code was mapped
+  const maps = [...exp.mapping.values()].filter(r => (r.resource_type || r.path.split(".")[0]) === model && !exp.profile.has(r.path)).sort((a, b) => a.path.localeCompare(b.path));
+  if (maps.length) box.append(h("h2", { style: "margin-top:14px" }, "Concept mapping per field"), ...maps.map(r => mappingCard(r, cmp && cmp.mapping.get(r.path), !!cmp)));
 }
 
 const stat = (label, value, extra) => h("div", { class: "stat" }, h("span", { class: "muted small" }, label), h("b", {}, value), extra);
@@ -1090,32 +1185,41 @@ function valuesTable(now, before, total, cTotal, comparing, barClass, unit, extr
 }
 
 /* What the source delivered for this element (counted while the converter read its rows), and how the
-   concept map of its binding treats each code. Closed it shows the field and its counts; click it to open. */
-function contentsCard(p, q) {
+   concept map of its binding treats each code. Closed it shows the field and its counts; click it to open.
+   rec / cRec: what the concept maps did at this element in this run and in the compared run, as recorded (kind mapping). */
+function contentsCard(p, q, rec, cRec) {
   const comparing = !!q;
   const vals = r => { const m = new Map((r && r.values || []).map(v => [v.value, v.count])); if (r && r.empty) m.set("(empty)", r.empty); return m; };
   const rows = p.rows || 0, empty = p.empty || 0;
   const listed = p.values && p.values.length;
+  const rs = rec ? mapSummary(rec) : null, cs = comparing && cRec ? mapSummary(cRec) : null;
   const open = state.openFields.has(p.path);
   const head = h("div", { class: "head toggle", onclick: () => { open ? state.openFields.delete(p.path) : state.openFields.add(p.path); renderDetail(); } },
     h("span", { class: "caret" }, open ? "▾" : "▸"), h("code", { class: "fpath" }, p.path), h("b", {}, "Contents"),
-    h("span", { class: "muted small" }, fmt(rows) + " rows · " + fmt(empty) + " empty (" + pct(empty, rows) + ") · " + fmt(p.distinct || 0) + (p.note && p.note.startsWith("more than") ? "+" : "") + " distinct"));
+    h("span", { class: "muted small" }, fmt(rows) + " rows · " + fmt(empty) + " empty (" + pct(empty, rows) + ") · " + fmt(p.distinct || 0) + (p.note && p.note.startsWith("more than") ? "+" : "") + " distinct"
+      + (rs ? " · " + fmt(rs.mapped) + " mapped (" + pct(rs.mapped, rs.total) + ")" : "")));
   if (!open) return h("div", { class: "fcard" }, head); // asks the server about concept maps only once opened
-  const m = listed ? mappingFor(p.path, p.values.map(v => v.value)) : null;
-  const extra = mapColumn(p.path, m);
-  const notMapped = extra ? m.codes.filter(c => (c.status === "default" || c.status === "none") && !state.ignored.has(ikey(p.path, c.code))).reduce((n, c) => n + ((p.values.find(v => v.value === c.code) || {}).count || 0), 0) : 0;
+  const codes = [...new Set([...(listed ? p.values.map(v => v.value) : []), ...(rs ? rs.byCode.keys() : [])])];
+  const m = codes.length ? mappingFor(p.path, codes) : null;
+  // the run recorded what the maps did: show that; otherwise how the map as it is now treats the delivered codes
+  const extra = rs ? recordedColumn(p.path, rs, m) : mapColumn(p.path, m);
+  const notMapped = !rs && extra ? m.codes.filter(c => (c.status === "default" || c.status === "none") && !state.ignored.has(ikey(p.path, c.code))).reduce((n, c) => n + ((p.values.find(v => v.value === c.code) || {}).count || 0), 0) : 0;
   const tiles = h("div", { class: "stats" },
     stat("Rows", fmt(rows), comparing ? deltaEl(rows, q.rows || 0) : null),
     stat("Empty / null", fmt(empty) + " (" + pct(empty, rows) + ")", comparing ? deltaEl(empty, q.empty || 0) : null),
     stat("Distinct values", fmt(p.distinct || 0) + (p.note && p.note.startsWith("more than") ? "+" : ""), comparing ? deltaEl(p.distinct || 0, q.distinct || 0) : null),
-    extra ? stat("Not mapped", fmt(notMapped) + " (" + pct(notMapped, rows) + ")", h("span", { class: "muted small" }, m.default ? "falls to default " + m.default.code : "passes through")) : null);
+    rs ? mappedTiles(p.path, rs, cs)
+      : extra ? stat("Not mapped", fmt(notMapped) + " (" + pct(notMapped, rows) + ")", h("span", { class: "muted small" }, m.default ? "falls to default " + m.default.code : "passes through")) : null);
   const bound = m && m.bound ? h("div", { class: "small muted", style: "margin:4px 0 8px" }, "Bound to ", h("code", {}, m.valueset.split("/").pop()),
     m.has_map ? [" · concept map ", m.files.map(f => h("code", { style: "margin-right:6px" }, f))] : [" · no concept map targets it ", h("a", { class: "maplink", href: "/conceptmaps#new=" + enc(m.valueset) + "&back=" + enc("/findings"), onclick: saveNav }, "create one")]) : null;
+  // the table lists the delivered values; without a value list (too many, or a measurement) the recorded codes stand in
+  const table = listed || empty ? valuesTable(vals(p), vals(q), rows, q ? q.rows || 0 : 0, comparing, "neutral", "Rows", extra)
+    : rs ? valuesTable(codeCounts(rs), cs ? codeCounts(cs) : new Map(), rs.total, cs ? cs.total : 0, comparing, "neutral", "Times", extra) : null;
   return h("div", { class: "fcard" }, head,
-    h("div", { class: "body" }, h("div", { class: "small muted", style: "margin-top:4px" }, "As delivered by the source, before concept maps."), tiles, bound,
+    h("div", { class: "body" }, h("div", { class: "small muted", style: "margin-top:4px" }, "As delivered by the source, before concept maps" + (rs ? "; the concept map column and the Mapped tiles show what the maps did in this run." : ".")), tiles, bound,
       p.note ? h("div", { class: "small muted", style: "margin:4px 0 8px" }, p.note.charAt(0).toUpperCase() + p.note.slice(1), p.min !== undefined && p.min !== "" ? h("span", {}, " · range ", h("code", {}, p.min + " – " + p.max)) : null) : null,
-      extra ? bulkBar(p.path, m) : null,
-      listed || empty ? valuesTable(vals(p), vals(q), rows, q ? q.rows || 0 : 0, comparing, "neutral", "Rows", extra) : null));
+      m && m.bound && m.has_map && extra ? bulkBar(p.path, m) : null,
+      table));
 }
 
 /* One finding: its values in this run next to the same finding in the compared run. */
