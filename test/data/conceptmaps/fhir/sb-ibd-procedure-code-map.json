@@ -1,0 +1,57 @@
+{
+  "id": "sb-ibd-procedure-code-map",
+  "title": "Map to sb-ibd-procedure-code",
+  "status": "draft",
+  "targetCanonical": "https://ig.santeon.nl/sim-on-fhir/ValueSet/sb-ibd-procedure-code",
+  "group": [
+    {
+      "target": "urn:oid:2.16.840.1.113883.2.4.3.27.15.5",
+      "element": [
+        {
+          "code": "190008",
+          "target": [
+            {
+              "code": "034738",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "COLO",
+          "target": [
+            {
+              "code": "035122",
+              "display": "Operatie recidief fistula ani.",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "ILEOCOLO",
+          "target": [
+            {
+              "code": "034752",
+              "display": "Aanleggen van een anus preaternaturalis na laparotomie bijvoorbeeld bij ileus of peritonitis, open procedure (zie 034753 voor endoscopisch).",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "SIGMO",
+          "target": [
+            {
+              "code": "",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ],
+      "unmapped": {
+        "mode": "fixed",
+        "code": "190016",
+        "display": ""
+      }
+    }
+  ],
+  "resourceType": "ConceptMap"
+}

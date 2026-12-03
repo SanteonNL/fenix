@@ -1,16 +1,29 @@
-.PHONY: serve build load test tidy docker-up docker-down kill-port
+.PHONY: serve sim build load test tidy docker-up docker-down kill-port deident-pipeline-demo
 
 serve: docker-up kill-port
 	air
 
+sim:
+	go run ./cmd/fenix -config config/group-demo.yaml -cmd serve -source sim
+
 build:
 	CGO_ENABLED=0 go build -o fenix.exe ./cmd/fenix
 
+# Usage: make load [SOURCE=zbj-test] or [SOURCE="zbj-test,pja,sim"]
 load: docker-up
-	CGO_ENABLED=0 go run ./cmd/fenix -cmd load
+	CGO_ENABLED=0 go run ./cmd/fenix -cmd load $(SOURCE)
 
 test:
-	CGO_ENABLED=0 go test -v ./cmd/fenix/...
+	CGO_ENABLED=0 go test -v ./...
+
+# Runs the real fenix CLI pipeline (load -> convert -> de-identify) end to
+# end against test/data/sim, using config/deident-demo.yaml and the ruleset
+# at config/deident/sim-demo-ruleset.json. Output lands in
+# output/deident-demo/{patient,observation}.json. The key below is a fixed
+# demo-only value (base64 of "demo-only-not-a-real-secret") — never a real
+# secret; a real deployment always sources FENIX_DEIDENT_KEY from .env.
+deident-pipeline-demo:
+	FENIX_DEIDENT_KEY=ZGVtby1vbmx5LW5vdC1hLXJlYWwtc2VjcmV0 CGO_ENABLED=0 go run ./cmd/fenix -config config/deident-demo.yaml -cmd all
 
 tidy:
 	go mod tidy

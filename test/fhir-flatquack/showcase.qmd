@@ -19,7 +19,7 @@ execute:
 
 ```{r setup}
 #| include: false
-.libPaths(c("C:/Users/t.hetterscheid/R/library", .libPaths()))
+.libPaths(c("~/R/library", .libPaths()))
 
 library(DBI)
 library(duckdb)

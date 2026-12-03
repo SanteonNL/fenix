@@ -59,8 +59,11 @@ id,patient_id,code,loinc_code,value,unit,effective_date,status
 # Load CSV and convert to FHIR
 go run ./cmd/fenix -config config/fenix.yaml -cmd all
 
-# Only load CSV
+# Only load + clean (dwh layer), no FHIR conversion
 go run ./cmd/fenix -cmd load
+
+# Only load a specific source (defaults to all sources if omitted)
+go run ./cmd/fenix -cmd load zbj-test
 
 # Only convert
 go run ./cmd/fenix -cmd convert
