@@ -170,7 +170,66 @@ func TestExportSourceConformance(t *testing.T) {
 	if !ok || !strings.Contains(got, "\n  \"url\": \"http://a\"") {
 		t.Fatalf("pretty-printed CodeSystem-cs-a.json expected, got %v", files)
 	}
+	for _, f := range []string{"hipsetl/cibg/valuesets/valueset_cs-a.csv", "hipsetl/cibg/codesystems/cs-a.csv"} {
+		if _, ok := files[f]; !ok {
+			t.Fatalf("HipsETL csv %s expected, got %v", f, files)
+		}
+	}
 	if _, ok := files["conformance/other/CodeSystem-cs-b.json"]; ok {
 		t.Fatal("only the named source is exported")
+	}
+}
+
+// queries/cibg/valueset/CIBG_IndicatiesCodelijst.sql, written by -cmd conformance as the HipsETL
+// valueset: name CIBG_IndicatiesCodelijst, codes padded to 8 digits, a withdrawn ("vervallen")
+// text not used, and the Santeon dummy codes 9999999x added.
+func TestCibgHipsEtlValueSet(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Join(filepath.Dir(file), "..", "..")
+
+	db := sqlx.MustOpen("sqlite", filepath.Join(t.TempDir(), "staging.db"))
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE cibg_history (version TEXT, release TEXT, published TEXT, code TEXT, display TEXT, definition TEXT)`,
+		// 54: short text changed in december
+		`INSERT INTO cibg_history VALUES ('2026-11','november-2026','','54','RCC (Volw.)','Niercelkanker.')`,
+		`INSERT INTO cibg_history VALUES ('2026-12','december-2026','','54','RCC, Adv of m (Volw.)','Niercelkanker.')`,
+		// 415: withdrawn in december, keeps its last real text
+		`INSERT INTO cibg_history VALUES ('2026-11','november-2026','','415','Mammaca adjuvant','Adjuvant borstcarcinoom.')`,
+		`INSERT INTO cibg_history VALUES ('2026-12','december-2026','','415','Vervallen indicatienummer 415.','Vervallen indicatienummer 415.')`,
+		// 500: only ever withdrawn, left out
+		`INSERT INTO cibg_history VALUES ('2026-12','december-2026','','500','Vervallen','Vervallen indicatienummer 500.')`,
+		// 2017 dataset without short text: display is the full text
+		`INSERT INTO cibg_history VALUES ('2017-01','januari-2017','','7','','Psoriasis.')`,
+		`CREATE TABLE cibg_release (release TEXT, version TEXT, published TEXT, url TEXT, file TEXT)`,
+		`INSERT INTO cibg_release VALUES ('december-2026','2026-12','2026-11-18','','')`,
+	} {
+		db.MustExec(q)
+	}
+	cfg := &config.Config{Sources: config.SourcesConfig{"cibg": {Type: "cibg"}}}
+	log := zerolog.Nop()
+	files := map[string]string{}
+	write := func(name string, data []byte) (string, error) {
+		files[filepath.ToSlash(name)] = string(data)
+		return name, nil
+	}
+	if n := exportSourceValueSets(context.Background(), db, cfg, repoRoot, []string{"cibg"}, write, &log); n != 1 {
+		t.Fatalf("want 1 valueset file, got %d: %v", n, files)
+	}
+	got := files["hipsetl/cibg/valuesets/valueset_CIBG_IndicatiesCodelijst.csv"]
+	want := "valueset_name;system;code;display;definition;ordinalValue;version;conceptOrder\r\n" +
+		"CIBG_IndicatiesCodelijst;http://farmatec.nl;00000007;Psoriasis.;Psoriasis.;;2026-12;1\r\n" +
+		"CIBG_IndicatiesCodelijst;http://farmatec.nl;00000054;RCC, Adv of m (Volw.);Niercelkanker.;;2026-12;2\r\n" +
+		"CIBG_IndicatiesCodelijst;http://farmatec.nl;00000415;Mammaca adjuvant;Adjuvant borstcarcinoom.;;2026-12;3\r\n"
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("valueset csv:\n%s\nwant it to start with:\n%s", got, want)
+	}
+	for _, code := range []string{"99999995", "99999996", "99999997", "99999998"} {
+		if !strings.Contains(got, ";"+code+";") {
+			t.Errorf("dummy code %s missing", code)
+		}
+	}
+	if strings.Contains(got, "00000500") || strings.Contains(strings.ToLower(got), "vervallen") {
+		t.Errorf("withdrawn texts must not be in the valueset:\n%s", got)
 	}
 }

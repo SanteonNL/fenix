@@ -29,7 +29,9 @@
 //     last 12 months online; older ones only on request at the CIBG);
 //   - every zip in cache_dir, so the history survives a new staging database, and an
 //     older release obtained elsewhere can be added by putting its zip there as
-//     addon-gs-<maand>-<jaar>.zip.
+//     addon-gs-<maand>-<jaar>.zip, or, for the older csv datasets ("Dataset Add-on_GS
+//     <maand> <jaar>.zip" with indicaties.csv, 2017-2025, kept on the GTL SharePoint), as
+//     dataset-gs-<maand>-<jaar>.zip. A month with both uses the Excel release.
 //
 // Only missing months are downloaded; each zip is downloaded once.
 package cibg
@@ -65,6 +67,7 @@ type Release struct {
 	Version   string // yyyy-mm of the G-Standaard month, e.g. 2026-12
 	Published string // yyyy-mm-dd of the document page path
 	DocURL    string // the document page, which links the zip
+	Dataset   bool   // an older "Dataset Add-on_GS" zip with csv files (indicaties.csv), only in the cache
 }
 
 // Source loads the latest add-on list into staging when it is newer than the staged one.
@@ -158,7 +161,7 @@ func (s *Source) rows(ctx context.Context, rel Release) ([][]string, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	rows, sheetFile, err := firstSheetInZip(zipped)
+	rows, sheetFile, err := tableInZip(zipped)
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %w", file, err)
 	}
@@ -260,7 +263,7 @@ func (s *Source) zip(ctx context.Context, rel Release) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if _, _, err := firstSheetInZip(data); err != nil {
+	if _, _, err := tableInZip(data); err != nil {
 		return "", nil, fmt.Errorf("%s: %w", u, err)
 	}
 	if err := os.MkdirAll(s.cacheDir, 0o755); err != nil {
@@ -305,20 +308,28 @@ func resolve(base, ref string) string {
 	return b.ResolveReference(r).String()
 }
 
-// firstSheetInZip returns the rows of the first sheet of the one xlsx in a zip.
-func firstSheetInZip(data []byte) ([][]string, string, error) {
+// tableInZip returns the rows of the first sheet of the one xlsx in a zip or, in an older
+// csv dataset (no xlsx), the indications of its indicaties.csv (see datasetIndications).
+func tableInZip(data []byte) ([][]string, string, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, "", fmt.Errorf("not a zip file: %w", err)
 	}
 	var xlsx []*zip.File
+	var indications *zip.File
 	for _, f := range z.File {
 		if strings.EqualFold(filepath.Ext(f.Name), ".xlsx") {
 			xlsx = append(xlsx, f)
 		}
+		if strings.EqualFold(filepath.Base(f.Name), "indicaties.csv") {
+			indications = f
+		}
+	}
+	if len(xlsx) == 0 && indications != nil {
+		return datasetIndications(indications)
 	}
 	if len(xlsx) != 1 {
-		return nil, "", fmt.Errorf("expected one xlsx in the zip, found %d", len(xlsx))
+		return nil, "", fmt.Errorf("expected one xlsx (or an indicaties.csv) in the zip, found %d xlsx", len(xlsx))
 	}
 	rc, err := xlsx[0].Open()
 	if err != nil {
@@ -331,6 +342,58 @@ func firstSheetInZip(data []byte) ([][]string, string, error) {
 	}
 	rows, err := FirstSheet(book)
 	return rows, filepath.Base(xlsx[0].Name), err
+}
+
+// datasetIndications reads the indicaties.csv of an older "Dataset Add-on_GS" zip (2017-2025;
+// separator ';', UTF-8) and returns its rows under the column names of the xlsx, so the history
+// treats both alike: Indicatie_Id -> IndicatieNr, Indicatie_Kort -> VerkorteIndicatie (absent
+// before 2018: then empty) and Indicatie_Omschrijving -> Indicatie.
+func datasetIndications(f *zip.File) ([][]string, string, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, "", err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, "", err
+	}
+	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))))
+	r.Comma = ';'
+	r.LazyQuotes = true
+	r.FieldsPerRecord = -1
+	records, err := r.ReadAll()
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", f.Name, err)
+	}
+	if len(records) < 2 {
+		return nil, "", fmt.Errorf("%s holds no rows", f.Name)
+	}
+	col := map[string]int{}
+	for i, h := range records[0] {
+		col[strings.ToLower(strings.TrimSpace(h))] = i
+	}
+	id, ok1 := col["indicatie_id"]
+	text, ok2 := col["indicatie_omschrijving"]
+	if !ok1 || !ok2 {
+		return nil, "", fmt.Errorf("%s: columns Indicatie_Id and Indicatie_Omschrijving expected, header is %q", f.Name, records[0])
+	}
+	short, hasShort := col["indicatie_kort"]
+	cell := func(r []string, i int) string {
+		if i < len(r) {
+			return strings.TrimSpace(r[i])
+		}
+		return ""
+	}
+	rows := [][]string{{"IndicatieNr", "VerkorteIndicatie", "Indicatie"}}
+	for _, rec := range records[1:] {
+		s := ""
+		if hasShort {
+			s = cell(rec, short)
+		}
+		rows = append(rows, []string{cell(rec, id), s, cell(rec, text)})
+	}
+	return rows, filepath.Base(f.Name), nil
 }
 
 func blank(r []string) bool {
@@ -353,5 +416,10 @@ func init() {
 }
 
 // cacheName is the release's zip in the cache dir: addon-gs-<maand>-<jaar>.zip, whatever
-// Farmatec named the document.
-func cacheName(rel Release) string { return "addon-gs-" + rel.Name + ".zip" }
+// Farmatec named the document; dataset-gs-<maand>-<jaar>.zip for an older csv dataset.
+func cacheName(rel Release) string {
+	if rel.Dataset {
+		return "dataset-gs-" + rel.Name + ".zip"
+	}
+	return "addon-gs-" + rel.Name + ".zip"
+}

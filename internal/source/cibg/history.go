@@ -100,18 +100,31 @@ func (s *Source) publishedDates(db *sqlx.DB) map[string]bool {
 	return out
 }
 
-// cachedReleases are the releases whose zip is in the cache dir (addon-gs-<maand>-<jaar>.zip),
-// oldest first (none when the dir does not exist yet).
+// cachedReleases are the releases whose zip is in the cache dir: the Excel releases
+// (addon-gs-<maand>-<jaar>.zip) and the older csv datasets (dataset-gs-<maand>-<jaar>.zip,
+// e.g. the "Dataset Add-on_GS" zips of 2017-2025 the CIBG supplies on request), sorted by
+// version. A month with both is listed once, as its Excel release.
 func (s *Source) cachedReleases() []Release {
-	files, _ := filepath.Glob(filepath.Join(s.cacheDir, "addon-gs-*.zip"))
-	sort.Strings(files)
-	var out []Release
-	for _, f := range files {
-		slug := strings.TrimSuffix(filepath.Base(f), ".zip")
-		if my := monthYear.FindStringSubmatch(slug); my != nil {
-			out = append(out, Release{Slug: slug, Name: my[1] + "-" + my[2], Version: my[2] + "-" + months[my[1]]})
+	byVersion := map[string]Release{}
+	for _, dataset := range []bool{true, false} { // the Excel release, read last, wins
+		pattern := "addon-gs-*.zip"
+		if dataset {
+			pattern = "dataset-gs-*.zip"
+		}
+		files, _ := filepath.Glob(filepath.Join(s.cacheDir, pattern))
+		for _, f := range files {
+			slug := strings.TrimSuffix(filepath.Base(f), ".zip")
+			if my := monthYear.FindStringSubmatch(slug); my != nil {
+				rel := Release{Slug: slug, Name: my[1] + "-" + my[2], Version: my[2] + "-" + months[my[1]], Dataset: dataset}
+				byVersion[rel.Version] = rel
+			}
 		}
 	}
+	out := make([]Release, 0, len(byVersion))
+	for _, rel := range byVersion {
+		out = append(out, rel)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out
 }
 

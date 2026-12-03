@@ -638,7 +638,13 @@ Findings dashboard (reads output/findings, no database):
 Conformance export (code tables built from sources, e.g. nza, cibg):
   -cmd conformance [source ...]   run queries/<source>/conformance/*.sql against staging and
                                   write each resource to <output>/conformance/<source>/
-                                  <ResourceType>-<id>.json (the same resources -cmd serve serves).
+                                  <ResourceType>-<id>.json (the same resources -cmd serve serves),
+                                  and each CodeSystem and ValueSet in the HipsETL csv formats:
+                                  <output>/hipsetl/<source>/valuesets/valueset_<name>.csv and
+                                  (CodeSystem) <output>/hipsetl/<source>/codesystems/<name>.csv;
+                                  and each queries/<source>/valueset/<Name>.sql (a SELECT in the
+                                  HipsETL valueset columns) as <output>/hipsetl/<source>/valuesets/
+                                  valueset_<Name>.csv, e.g. CIBG_IndicatiesCodelijst.
                                   Load the source first: -cmd load <source>.
 
 Validate (static, reads the SQL text only, never runs it):

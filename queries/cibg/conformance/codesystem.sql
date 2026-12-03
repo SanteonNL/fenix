@@ -16,12 +16,13 @@
 --               (2.16.840.1.113883.2.4.3.11.60.124.11.196) that this replaces
 --   version     the current release (yyyy-mm)
 --   code        IndicatieNr (the Vektis indicatiecode, COD646-CIBG), including 99999999 "Overig"
---   display     VerkorteIndicatie of the latest release that holds the code
+--   display     VerkorteIndicatie of the latest release that holds the code (Indicatie when it has none)
 --   definition  Indicatie of that release (the full text)
 --   designation older short texts, use.display "eerdere CIBG-omschrijving"
 --   effectiveDate   the first day of the first release in the history that holds the code.
 --                   The history starts with the oldest loaded release (Farmatec keeps 12 months
---                   online), so for older codes this is that month, not the real start.
+--                   online, the csv datasets from januari 2017 on can be put in the cache, see
+--                   internal/source/cibg), so for older codes this is that month, not the real start.
 --   retirementDate  the last day of the last release that holds the code, absent while the
 --                   current release holds it
 --   status          retired when the current release no longer holds the code, else active
@@ -92,7 +93,7 @@ SELECT
     'cibg-addon-indicatie'                  AS parent_id,
     'CodeSystem.concept'                    AS fhir_path,
     code                                    AS code,
-    display                                 AS display,
+    COALESCE(NULLIF(display, ''), definition) AS display,
     NULLIF(definition, '')                  AS definition
 FROM ranked
 WHERE rn = 1 AND EXISTS (SELECT 1 FROM cibg_release)

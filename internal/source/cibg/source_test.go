@@ -251,3 +251,51 @@ func TestLoad(t *testing.T) {
 		t.Fatal("no release in staging and the page down must fail")
 	}
 }
+
+// The older csv datasets in the cache (dataset-gs-<maand>-<jaar>.zip, indicaties.csv) go into
+// the history like the Excel releases; a month with both uses the Excel release.
+func TestDatasetHistory(t *testing.T) {
+	cache := t.TempDir()
+	write := func(name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(cache, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 2017: no short text, an extra column, a BOM and a line break inside a quoted text.
+	write("dataset-gs-januari-2017.zip", zipOf(t, "indicaties.csv", []byte("\xEF\xBB\xBFIndicatie_Id;Mutatiedatum_Indicatie;Indicatie_Omschrijving\r\n"+
+		"1;20161028;\"Actinische keratose,\nvolwassenen.\"\r\n99999999;20161121;\"Overig.\"\r\n")))
+	write("dataset-gs-januari-2021.zip", zipOf(t, "indicaties.csv", []byte("Indicatie_Id;Indicatie_Omschrijving;Indicatie_Kort\r\n"+
+		"2;\"De behandeling van AK.\";\"AK (Volw.)\"\r\n")))
+	// januari 2021 also as Excel release: that one wins.
+	write("addon-gs-januari-2021.zip", zipOf(t, "Addon_GS-januari-2021.xlsx", xlsxBook(t, [][]string{
+		header,
+		{"1", "X", "2", "Geregistreerd", "De behandeling van AK.", "AK, Excel (Volw.)"},
+		{"1", "X", "3", "Geregistreerd", "Nog een.", "Kort"},
+	})))
+
+	s, err := New("cibg", "http://127.0.0.1:0/no-publications-page", cache, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.cachedReleases(); len(got) != 2 || !got[0].Dataset || got[0].Version != "2017-01" || got[1].Dataset || got[1].Version != "2021-01" {
+		t.Fatalf("cached releases: %+v", got)
+	}
+	db := sqlx.MustOpen("sqlite", filepath.Join(t.TempDir(), "staging.db"))
+	defer db.Close()
+	s.updateHistory(context.Background(), db, nil)
+
+	var rows []string
+	if err := db.Select(&rows, `SELECT version || '|' || code || '|' || display || '|' || definition FROM cibg_history ORDER BY version, CAST(code AS INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"2017-01|1||Actinische keratose,\nvolwassenen.",
+		"2017-01|99999999||Overig.",
+		"2021-01|2|AK, Excel (Volw.)|De behandeling van AK.",
+		"2021-01|3|Kort|Nog een.",
+	}
+	if strings.Join(rows, "\n#") != strings.Join(want, "\n#") {
+		t.Fatalf("history:\n%q\nwant\n%q", rows, want)
+	}
+}
