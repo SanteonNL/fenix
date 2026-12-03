@@ -67,6 +67,10 @@ Geen enkele FHIR-server biedt de codestelsels van de NZa (DBC-diagnoses, zorgtyp
 
 Data voor onderzoek mag het ziekenhuis alleen gepseudonimiseerd verlaten.
 
+### Waarom niet anders?
+
+Zie [ADR 2026-12-03-de-identificatie](../../adr/2026-12-03-de-identificatie.md).
+
 ### Wat doet dit onderdeel in grote lijnen?
 
 Na het filteren en vóór het wegschrijven past FENIX op elk vrijgegeven veld een regel toe: hashen, verschuiven, afronden of begrenzen. Een veld zonder regel stopt de export.

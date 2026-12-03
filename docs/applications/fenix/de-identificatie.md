@@ -13,6 +13,10 @@ FENIX levert patiëntdata voor secundair gebruik: onderzoek waarvoor de data nie
 
 Dat heet **pseudonimisering** onder de AVG. Het ziekenhuis houdt een sleutel waarmee het een patiënt kan terugvinden als dat wettelijk nodig is.
 
+## Waarom niet anders?
+
+Zie [ADR 2026-12-03-de-identificatie](../../adr/2026-12-03-de-identificatie.md).
+
 ## Wat doet dit onderdeel in grote lijnen?
 
 1. FENIX haalt de data op en zet die om naar FHIR-resources.
