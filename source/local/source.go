@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/SanteonNL/fenix/source"
@@ -15,16 +16,16 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// JSONFileConfig controls how a specific JSON file's records are flattened.
-// Fields listed in Children become separate child tables with a FK back to the
-// parent; each child entry can itself carry a JSONFileConfig for deeper nesting.
-// All other arrays are JSON-encoded as text (the default behaviour).
+// JSONFileConfig controls how the records of one JSON file, or of one list within them, are
+// split over tables. Lists in Children become separate list tables that carry the keys of
+// the tables above them; each can itself have lists. All other arrays are stored as JSON text.
+// ParseJSONOptions builds this tree from the flat json_options entries.
 type JSONFileConfig struct {
-	// PrimaryKeyField is the record field whose value is unique per record. It becomes the
-	// table's PRIMARY KEY and is the value child rows store to link to their parent.
-	// Required when Children is not empty.
+	// PrimaryKeyField is the record field that identifies a record. In a top-level table it is
+	// unique over all records; in a list table it is unique within one record of the table
+	// above (step 1 occurs in every journey). Required when Children is not empty.
 	PrimaryKeyField string
-	Children        map[string]*JSONFileConfig // field name → sub-config (nil = promote, no deeper nesting)
+	Children        map[string]*JSONFileConfig // list field name → options of its list table
 }
 
 // Source reads all files from a local directory into the staging database.
@@ -323,82 +324,142 @@ func quoted(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, ``) + `"`
 }
 
-// ParseJSONOptions parses the json_options config block into a map keyed by file base name.
-// It returns an error for unknown keys, for the old name `id_field`, and for children
-// without a primary_key_field, so a misconfiguration stops the source at startup.
+// tablePathSeparator separates the steps of a table path in json_options: `journeys.steps`
+// is the list "steps" in every record of journeys.json.
+const tablePathSeparator = "."
+
+// ParseJSONOptions parses the json_options config block into one JSONFileConfig tree per
+// file base name. Every entry is one table, named by its path in the JSON:
+//
+//	journeys:                    # file journeys.json → table <source>_journeys
+//	  primary_key_field: id
+//	journeys.steps:              # list "steps" in every journey → <source>_journeys_steps
+//	  primary_key_field: step_nr # unique within one journey
+//	journeys.steps.completions:  # list "completions" in every step
+//
+// It returns an error for unknown options, for the old names `id_field` and `children`, and
+// for a list table whose parent is not listed with a primary_key_field, so a
+// misconfiguration stops the source at startup.
 func ParseJSONOptions(config map[string]any) (map[string]JSONFileConfig, error) {
 	rawOptions, isMap := config["json_options"].(map[string]any)
 	if !isMap {
 		return nil, nil
 	}
-	optionsByFile := make(map[string]JSONFileConfig, len(rawOptions))
-	for fileName, rawValue := range rawOptions {
-		fileConfig, err := parseJSONFileConfig(rawValue)
+
+	tablesByPath := make(map[string]*JSONFileConfig, len(rawOptions))
+	optionsByFile := map[string]JSONFileConfig{}
+	for _, tablePath := range tablePathsParentsFirst(rawOptions) {
+		tableConfig, err := parseTableOptions(rawOptions[tablePath])
 		if err != nil {
-			return nil, fmt.Errorf("json_options.%s: %w", fileName, err)
+			return nil, fmt.Errorf("json_options.%s: %w", tablePath, err)
 		}
-		optionsByFile[strings.ToLower(fileName)] = fileConfig
+		pathSteps, err := splitTablePath(tablePath)
+		if err != nil {
+			return nil, fmt.Errorf("json_options.%s: %w", tablePath, err)
+		}
+		normalizedPath := strings.Join(pathSteps, tablePathSeparator)
+		if _, isListedTwice := tablesByPath[normalizedPath]; isListedTwice {
+			return nil, fmt.Errorf("json_options.%s: listed twice (file names are matched in lowercase)", tablePath)
+		}
+		tablesByPath[normalizedPath] = &tableConfig
+
+		if len(pathSteps) == 1 {
+			continue // a file; linked into optionsByFile once its lists are attached
+		}
+		parentPath := strings.Join(pathSteps[:len(pathSteps)-1], tablePathSeparator)
+		if err := attachListTable(tablesByPath, parentPath, pathSteps[len(pathSteps)-1], &tableConfig); err != nil {
+			return nil, fmt.Errorf("json_options.%s: %w", tablePath, err)
+		}
+	}
+	for tablePath, tableConfig := range tablesByPath {
+		if !strings.Contains(tablePath, tablePathSeparator) {
+			optionsByFile[tablePath] = *tableConfig
+		}
 	}
 	return optionsByFile, nil
 }
 
-// parseJSONFileConfig parses the options of one JSON file or child list. An empty value
-// (nil or {}) means: one table, no further splitting.
-func parseJSONFileConfig(rawValue any) (JSONFileConfig, error) {
+// tablePathsParentsFirst returns the table paths sorted so that every parent comes before
+// its lists, and in a fixed order, so errors are the same on every run.
+func tablePathsParentsFirst(rawOptions map[string]any) []string {
+	tablePaths := make([]string, 0, len(rawOptions))
+	for tablePath := range rawOptions {
+		tablePaths = append(tablePaths, tablePath)
+	}
+	slices.SortFunc(tablePaths, func(first, second string) int {
+		depthDifference := strings.Count(first, tablePathSeparator) - strings.Count(second, tablePathSeparator)
+		if depthDifference != 0 {
+			return depthDifference
+		}
+		return strings.Compare(first, second)
+	})
+	return tablePaths
+}
+
+// splitTablePath splits a table path into its steps. The file name is matched in lowercase,
+// like the file names in the source directory; list names are JSON field names and keep
+// their case.
+func splitTablePath(tablePath string) ([]string, error) {
+	pathSteps := strings.Split(tablePath, tablePathSeparator)
+	if slices.Contains(pathSteps, "") {
+		return nil, fmt.Errorf("empty step in table path; write it as file.list, for example journeys.steps")
+	}
+	pathSteps[0] = strings.ToLower(pathSteps[0])
+	return pathSteps, nil
+}
+
+// attachListTable adds a list table to its parent. The parent must be listed and have a
+// primary_key_field, because the rows of the list table link to it through that key.
+func attachListTable(tablesByPath map[string]*JSONFileConfig, parentPath, listField string, listConfig *JSONFileConfig) error {
+	parentConfig, isListed := tablesByPath[parentPath]
+	if !isListed {
+		return fmt.Errorf("also list %s, with a primary_key_field; the rows of this table link to it", parentPath)
+	}
+	if parentConfig.PrimaryKeyField == "" {
+		return fmt.Errorf("%s needs a primary_key_field; the rows of this table link to it", parentPath)
+	}
+	if parentConfig.Children == nil {
+		parentConfig.Children = map[string]*JSONFileConfig{}
+	}
+	parentConfig.Children[listField] = listConfig
+	return nil
+}
+
+// parseTableOptions parses the options of one table. An empty value (nil or {}) means: a
+// table without a primary key.
+func parseTableOptions(rawValue any) (JSONFileConfig, error) {
 	if rawValue == nil {
 		return JSONFileConfig{}, nil
 	}
 	options, isMap := rawValue.(map[string]any)
 	if !isMap {
-		return JSONFileConfig{}, fmt.Errorf("expected primary_key_field and/or children, got %v", rawValue)
+		return JSONFileConfig{}, fmt.Errorf("expected primary_key_field, got %v", rawValue)
 	}
-	if err := checkJSONFileConfigKeys(options); err != nil {
+	if err := checkTableOptionKeys(options); err != nil {
 		return JSONFileConfig{}, err
 	}
-
-	primaryKeyField, _ := options["primary_key_field"].(string)
-	children, err := parseChildren(options["children"])
-	if err != nil {
-		return JSONFileConfig{}, err
+	rawPrimaryKeyField, isSet := options["primary_key_field"]
+	primaryKeyField, isText := rawPrimaryKeyField.(string)
+	if isSet && !isText {
+		return JSONFileConfig{}, fmt.Errorf("primary_key_field: expected a field name, got %v", rawPrimaryKeyField)
 	}
-	if len(children) > 0 && primaryKeyField == "" {
-		return JSONFileConfig{}, fmt.Errorf("children are set but primary_key_field is missing; child rows need it to link to their parent")
-	}
-	return JSONFileConfig{PrimaryKeyField: primaryKeyField, Children: children}, nil
+	return JSONFileConfig{PrimaryKeyField: primaryKeyField}, nil
 }
 
-// checkJSONFileConfigKeys rejects unknown keys, with a hint for the renamed id_field.
-func checkJSONFileConfigKeys(options map[string]any) error {
+// checkTableOptionKeys rejects unknown options, with a hint for the old names.
+func checkTableOptionKeys(options map[string]any) error {
 	for key := range options {
 		switch key {
-		case "primary_key_field", "children":
+		case "primary_key_field":
 		case "id_field":
 			return fmt.Errorf("id_field has been renamed to primary_key_field")
+		case "children":
+			return fmt.Errorf("children is no longer used: list each table as its own entry, for example journeys.steps")
 		default:
-			return fmt.Errorf("unknown option %q (allowed: primary_key_field, children)", key)
+			return fmt.Errorf("unknown option %q (allowed: primary_key_field)", key)
 		}
 	}
 	return nil
-}
-
-// parseChildren parses the children block: child field name → options of that child table.
-func parseChildren(rawChildren any) (map[string]*JSONFileConfig, error) {
-	if rawChildren == nil {
-		return nil, nil
-	}
-	childOptions, isMap := rawChildren.(map[string]any)
-	if !isMap {
-		return nil, fmt.Errorf("children: expected a list of field names, got %v", rawChildren)
-	}
-	children := make(map[string]*JSONFileConfig, len(childOptions))
-	for fieldName, rawValue := range childOptions {
-		childConfig, err := parseJSONFileConfig(rawValue)
-		if err != nil {
-			return nil, fmt.Errorf("children.%s: %w", fieldName, err)
-		}
-		children[fieldName] = &childConfig
-	}
-	return children, nil
 }
 
 // Constructor for registry-based source instantiation.

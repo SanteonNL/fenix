@@ -71,13 +71,13 @@ De feedbackpunten verwijzen naar [fenix_feedback.md](fenix_feedback.md).
 
 **Niet getest:** `sqldb` tegen een echte SQL Server (de GUID-omzetting is getest met de bekende bytevolgorde uit de SQL Server-documentatie, niet met de driver zelf); Luscii tegen de echte API.
 
-## Nog te doen in deze branch: sleutel voor child-tabellen die alleen per parent uniek is
+## Lijsttabellen: vlakke `json_options` en een sleutel uit meerdere kolommen
 
-Moet in deze PR worden opgelost. De oplossingsrichting is nog niet gekozen (zie "Mogelijke oplossingen"); dat wordt een ADR.
+ADR: [2026-12-01-json-options-lijsttabellen](adr/2026-12-01-json-options-lijsttabellen.md). Ticket: Azure DevOps 51105.
 
 ### Het probleem
 
-Een patiënt doorloopt een zorgpad (journey). Elk zorgpad heeft genummerde stappen, en per stap wordt vastgelegd wanneer die is afgerond. De export ziet er zo uit (`journeys.json`):
+Een patiënt doorloopt een zorgpad (journey). Elk zorgpad heeft genummerde stappen, en per stap wordt vastgelegd wanneer die is afgerond. De export (`journeys.json`):
 
 ```json
 [
@@ -90,28 +90,41 @@ Een patiënt doorloopt een zorgpad (journey). Elk zorgpad heeft genummerde stapp
 ]
 ```
 
-`step_nr` is uniek **binnen één zorgpad**, maar niet over alle zorgpaden samen: beide zorgpaden hebben een stap 1 en een stap 2. Alle stappen van alle zorgpaden komen in één tabel `pja_journeys_steps`. Een primaire sleutel geldt per tabel, dus `step_nr` kan daar geen primaire sleutel zijn.
+`step_nr` is uniek **binnen één zorgpad**: beide zorgpaden hebben een stap 1 en een stap 2. Alle stappen komen in één tabel `pja_journeys_steps`, dus daar is `step_nr` niet uniek.
 
-Dat is een probleem zodra de stappen zelf weer een child-tabel krijgen (`completions`), want die rijen moeten naar hun stap verwijzen.
+**Vóór deze wijziging** was er geen config waarmee deze export in drie gekoppelde tabellen kwam:
 
-**Wat er nu gebeurt**, per config:
+```yaml
+json_options:
+  journeys:
+    primary_key_field: id
+    children:
+      steps:
+        primary_key_field: step_nr
+        children:
+          completions: {}
+```
 
-1. `steps: {}` (stappen zonder sleutel): de tabel `pja_journeys_steps` laadt goed, met `pja_journeys_id` als verwijzing naar het zorgpad. Maar `completions` kan dan niet als eigen tabel worden gesplitst: children zonder `primary_key_field` geven een configfout. De afrondingen blijven als JSON-tekst in de stappentabel staan.
-2. `steps: { primary_key_field: step_nr, children: { completions: {} } }`: de waarden van `step_nr` zijn 1, 2, 1, 2. De tabel laadt niet, met de fout `table pja_journeys_steps not loaded: primary key "step_nr" must be unique and filled in every record: 2 duplicate value(s), e.g. 1, 2`.
-   - Vóór punt 7 werden de dubbele stappen stil weggegooid: stap 1 en 2 van zorgpad 102 ontbraken.
-   - En ook als het laden lukte: een afronding met `pja_journeys_steps_id = 1` zegt niet of het stap 1 van zorgpad 101 of van zorgpad 102 is.
+gaf `table pja_journeys_steps not loaded: primary key "step_nr" must be unique and filled in every record: 2 duplicate value(s), e.g. 1, 2`. En als het wel laadde: een afronding met `pja_journeys_steps_id = 1` zei niet of het stap 1 van zorgpad 101 of 102 was. Zonder sleutel bij `steps` bleven de afrondingen als JSON-tekst in de stappentabel staan.
 
-Er is nu dus geen config waarmee je deze export correct in drie gekoppelde tabellen krijgt.
+Daarnaast was de config moeilijk te lezen: `children` zegt niet dat een lijst een eigen tabel wordt, elk niveau dieper is twee keer inspringen, en `{}` is niet af te lezen.
 
-### Wanneer het terecht een fout blijft
+### De oplossing
 
-Komt dezelfde combinatie twee keer voor, bijvoorbeeld zorgpad 102 met twee keer `step_nr: 1`, dan weet ook een samengestelde sleutel niet welke afronding bij welke stap hoort. Dat blijft een fout in de brondata, en de tabel moet dan niet laden.
+**Config, ná deze wijziging:** één regel per tabel, met het pad in de JSON als naam.
 
-### Mogelijke oplossingen (keuze volgt, met ADR)
+```yaml
+json_options:
+  journeys:                    # journeys.json → pja_journeys
+    primary_key_field: id
+  journeys.steps:              # lijst "steps" in elk zorgpad → pja_journeys_steps
+    primary_key_field: step_nr # uniek binnen één zorgpad
+  journeys.steps.completions:  # lijst "completions" in elke stap → pja_journeys_steps_completions
+```
 
-**A. Samengestelde sleutel uit meerdere kolommen.** De sleutel van een stap is (zorgpad-id, stapnummer). Elk dieper niveau krijgt alle sleutelkolommen van de niveaus erboven.
+**Resultaat:** elke lijsttabel krijgt de sleutels van alle tabellen erboven. De sleutel van een stap is zorgpad-id + stapnummer.
 
-`pja_journeys_steps` (sleutel: `pja_journeys_id` + `step_nr`)
+`pja_journeys_steps` (primaire sleutel: `pja_journeys_id` + `step_nr`)
 
 | pja_journeys_id | step_nr | name |
 |---|---|---|
@@ -128,33 +141,95 @@ Komt dezelfde combinatie twee keer voor, bijvoorbeeld zorgpad 102 met twee keer 
 | 101 | 2 | 2025-02-10 |
 | 102 | 1 | 2025-03-01 |
 
-Voordeel: alleen waarden uit de bron, leesbaar voor analisten. Nadeel: per niveau een koppelkolom extra, en joins over meerdere kolommen.
+Een afronding vind je bij zijn stap met een join op beide kolommen:
 
-**B. Eén sleutel die Fenix samenstelt**, bijvoorbeeld `101|1`.
+```sql
+SELECT c.completed_at, s.name
+FROM pja_journeys_steps_completions AS c
+JOIN pja_journeys_steps AS s
+  ON c.pja_journeys_id = s.pja_journeys_id
+ AND c.pja_journeys_steps_step_nr = s.step_nr
+```
 
-`pja_journeys_steps`
+**Wat terecht een fout blijft:** zorgpad 102 met twee keer `step_nr: 1`. Dan is `step_nr` geen geldige sleutel. De stappentabel laadt niet, de bestaande tabel blijft ongewijzigd, en de log meldt `primary key "step_nr" must be filled in every record and unique per pja_journeys_id: 1 duplicate value(s), e.g. (102, 1)`.
 
-| pja_journeys_steps_key | pja_journeys_id | step_nr | name |
-|---|---|---|---|
-| 101\|1 | 101 | 1 | Intakegesprek |
-| 101\|2 | 101 | 2 | Operatie |
-| 102\|1 | 102 | 1 | Intakegesprek |
-| 102\|2 | 102 | 2 | Nacontrole |
+**Een derde niveau** (zoals `journey_attribute_options` in PJA) is één regel extra: `journeys.attributes.options`. Een optie krijgt dan `pja_journeys_id` en `pja_journeys_attributes_code`.
 
-`pja_journeys_steps_completions`
+### Wijzigingen
 
-| pja_journeys_steps_key | completed_at |
-|---|---|
-| 101\|1 | 2025-01-05 |
-| 101\|2 | 2025-02-10 |
-| 102\|1 | 2025-03-01 |
+| Wat | Waar | Waarom |
+|---|---|---|
+| `json_options` vlak: één regel per tabel met pad (`journeys.steps`); `children` verwijderd | `source/local/source.go` (`ParseJSONOptions`) | Leesbaar: elke regel is één tabel, geen nesting, geen `{}`. De oude vorm geeft een fout met de hint "list each table as its own entry, for example journeys.steps". |
+| Controles bij het opstarten | `source/local/source.go` | Een lijsttabel zonder regel voor de tabel erboven, of waarvan die tabel geen `primary_key_field` heeft, stopt de bron met een duidelijke fout. Ook een leeg pad (`journeys..steps`) en een bestand dat twee keer genoemd wordt (`journeys` en `Journeys`). |
+| Lijsttabel krijgt de sleutelkolommen van alle tabellen erboven; primaire sleutel over meerdere kolommen | `source/local/loader.go` | Stap 1 mag in elk zorgpad voorkomen. Alleen waarden uit de bron, geen door Fenix gemaakte sleutel (optie B, `101\|1`, viel af; zie ADR). |
+| Koppelkolom heet `<tabel>_<sleutelveld>` | `source/local/loader.go` (`linkColumnName`) | `pja_journeys_steps_step_nr` zegt wat erin staat; `pja_journeys_steps_id` zou analisten op het verkeerde been zetten. Bij sleutelveld `id` blijft de naam gelijk (`pja_journeys_id`). |
+| Sleutelcontrole op de combinatie van kolommen | `source/local/loader.go` (`checkPrimaryKeys`) | Dubbel binnen één zorgpad is een fout; over zorgpaden heen niet. De fout noemt de combinatie, zoals `(102, 1)`. |
+| Incrementeel laden: oude rijen van lijsttabellen verwijderen op de sleutel van het hoogste record | `source/local/loader.go` (`deleteReplacedRows`) | Voorheen op de sleutel van de directe ouder. Bij een stapnummer zou "verwijder de afrondingen van stap 1" ook stap 1 van andere zorgpaden raken. |
+| Bestandsuitvoer van lijsttabellen volgt nu het bedoelde gedrag uit het commentaar | `source/local/loader.go` (`writeFiles`) | Zie "Gedrag veranderd" hieronder. |
+| `load` opgesplitst in kleinere functies | `source/local/loader.go` | Nodig om de sleutellogica toe te voegen; de functie was ruim 160 regels. |
+| Hovertekst en schema | `tools/genschema`, `fenix-config.schema.json` | Uitleg van de paden, van "uniek binnen het record erboven" en van de kolomnamen. Het schema controleert de vorm van de paden; dat de tabel erboven genoemd moet zijn, controleert Fenix bij het opstarten (niet uit te drukken in JSON-schema). |
+| Voorbeeldconfig in de nieuwe vorm | `config/config.example.yaml` | |
+| Tests met het zorgpadvoorbeeld (synthetische data) | `source/local/loader_test.go` | Vier stappen laden; elke afronding vindt via de join op twee kolommen de juiste stap; dubbele stap binnen één zorgpad wordt geweigerd zonder de tabel aan te tasten; derde niveau krijgt de sleutels van beide niveaus erboven; incrementeel opnieuw laden van zorgpad 101 laat 102 ongemoeid; de voorbeeldconfig wordt goedgekeurd door de parser. |
 
-Voordeel: één koppelkolom per niveau, eenvoudige joins. Nadeel: een waarde die niet in de bron staat; tot nu toe was het uitgangspunt dat Fenix nooit zelf een sleutel maakt.
+### Incrementeel laden en bestandsuitvoer: wat er veranderd is (moet in de PR-samenvatting)
+
+Incrementeel laden (alleen `luscii`): een volgende run haalt alleen de gewijzigde records op en vervangt die in de staging-database; de rest blijft staan.
+
+**In de staging-database:**
+
+- **Oude rijen van lijsttabellen:** werden verwijderd op de sleutel van de directe ouder. Nu op de sleutel van het hoogste record. Voorbeeld: luscii stuurt zorgpad 101 opnieuw. Voorheen: "verwijder de afrondingen van stap 1", wat met een stapnummer als sleutel ook stap 1 van zorgpad 102 zou raken. Nu: "verwijder alle stappen en afrondingen van zorgpad 101".
+
+**In de bestanden (`staging.files`):** de code deed iets anders dan het commentaar erboven (uit PR #21). De code volgt nu het commentaar; de maker heeft niet bevestigd dat dit de bedoeling was.
+
+- **Lijsttabel bij volledig laden:** kreeg naast een CSV ook een eigen JSON-bestand met alleen de rijen van die lijst (bijvoorbeeld `pja_journeys_steps.json`). Nu alleen de CSV; `pja_journeys.json` bevat de stappen al, binnen elk zorgpad.
+- **Lijsttabel bij incrementeel laden:** de CSV werd overschreven met alleen de rijen van de opnieuw geladen records. Voorbeeld: maandag 4 stappen (zorgpad 101 en 102), dinsdag stuurt luscii alleen 101, en de stappen van 102 verdwenen uit de CSV. Nu wordt deze CSV bij incrementeel laden niet geschreven.
+
+**Niet opgelost, en mogelijk niet volledig:** na een incrementele run zijn alleen de database en de JSON actueel. De CSV van een lijsttabel blijft op de stand van de laatste volledige run, en de CSV van het bestand zelf krijgt een gewijzigd record er een tweede keer bij (bestond al). Het doel van `staging.files` staat nergens beschreven; uitzoeken staat op de todolijst. Ook open: incrementeel laden werkt niet als de sleutel een hash is die per run verschilt.
+
+**Gevolg voor HipsETL:** geen, zolang HipsETL op fenix v0.3 blijft. Bij een upgrade moet `config/template_fenix.config.yaml` naar de vlakke vorm, en kunnen PJA-queries de nieuwe koppelkolommen gebruiken.
+
+**Gevolg voor een bestaande staging-database met incrementeel geladen tabellen (luscii):** de tabellen blijven tussen runs bestaan en worden niet opnieuw aangemaakt. Lijsttabellen die eerder zijn aangemaakt, hebben nog de oude kolommen en geen primaire sleutel. Na deze update de staging-database (of die tabellen) eenmalig weggooien.
+
+**Getest:** `go vet`, `go test ./source/... ./config/`, `make schema`.
+
+**Niet getest:** SQL Server als staging-database. Daar mag een primaire sleutel samen maximaal 900 bytes (450 tekens) zijn; de sleutelkolommen zijn `NVARCHAR(450)` (900 bytes per kolom). SQL Server maakt de tabel wel aan, met een waarschuwing, maar een rij met lange sleutelwaarden laadt niet. Dit staat nu als waarschuwing in de hovertekst van `staging.database` (`config/config.go`). Luscii tegen de echte API.
+
+## Lijsttabellen: lege lijsten
+
+Voorbeeld met Luscii: een alert heeft een lijst `careActions` (wat een zorgverlener met de alert deed), ingesteld als eigen tabel:
+
+```yaml
+alerts:                 # luscii_alerts
+  primary_key_field: id
+alerts.careActions:     # luscii_alerts_careActions
+  primary_key_field: uuid
+```
+
+**Het probleem (bij volledig laden):**
+
+- *Geen kolom maar wel tekst:* een alert met `"careActions": []` of `null` gaf in `luscii_alerts` een kolom `careActions` met de tekst `[]` of `null`. Die kolom hoort daar niet; de care actions hebben een eigen tabel.
+- *Tabel ontbreekt of is verouderd:* had in een run geen enkele alert care actions, dan werd `luscii_alerts_careActions` niet aangemaakt. Een query erop faalde. Bestond de tabel al van een eerdere run, dan bleef die met de oude rijen staan: maandag 2 care actions bij alert a1, dinsdag geen enkele, en de 2 rijen van maandag stonden er dinsdag nog.
+
+**De oplossing:**
+
+- Een lege lijst of `null` geeft geen kolom meer in de oudertabel.
+- Bij volledig laden wordt elke ingestelde lijsttabel aangemaakt, ook zonder rijen. Een lege tabel heeft alleen de sleutelkolommen (`luscii_alerts_id`, `uuid`); de andere kolommen blijken pas uit de data.
+- Staat er in een lijst iets anders dan objecten (bijvoorbeeld tekst), dan blijft dat als JSON-tekst in de oudertabel staan, met een waarschuwing in de log. De waarschuwing noemt de tabel en het veld, niet de waarde.
+
+**Niet veranderd:**
+
+- *Incrementeel laden:* daar blijven de oude rijen staan als de opnieuw geladen alerts geen care actions meer hebben (zie open punten). Besloten om incrementeel laden als apart onderwerp aan te pakken.
+- *Dubbele koppelkolom:* Fenix zet de sleutel van de ouder altijd in een eigen koppelkolom (`pja_treatments_id`), ook als de bron hetzelfde id al meestuurt (`treatment_id` in elk PJA-attribuut). Zo blijven de twee kolommen staan. Redenen: niet elke bron stuurt zo'n veld mee (Luscii care actions hebben geen `alertId`), bij een derde niveau zou je per niveau het bronveld moeten aanwijzen, en één extra kolom met een vaste naam kost weinig.
+- *Bestandsuitvoer:* een lege lijsttabel krijgt geen CSV.
+
+**Tests** (`source/local/loader_test.go`, synthetische alerts): care actions van maandag verdwijnen als dinsdag geen alert ze heeft, en `luscii_alerts` krijgt geen kolom `careActions`; een lege tabel heeft precies de sleutelkolommen; tekst in plaats van een lijst blijft als JSON-tekst staan en geeft een waarschuwing zonder de waarde.
+
+**Getest:** `go vet ./source/... ./config/`, `go test ./...`.
 
 ## Open punten en bevindingen
 
 - **Luscii `json_options`:** de sleutel is daar de `table` van het endpoint, bij `local`/`sftp` de bestandsnaam. Advies: zet `primary_key_field` en `children` in het endpoint zelf, zodat er geen sleutel meer gekoppeld hoeft te worden. Hoort bij punt 9.
-- **Optioneel uit punt 7, niet gedaan:** kleinkind-rijen ook de sleutel van het hoogste record geven, zodat je niet via elke tussenlaag hoeft te joinen.
+- **Lijst zonder items bij incrementeel laden (niet op deze branch):** stuurt Luscii alert a1 opnieuw zonder care actions, dan blijven de oude care actions van a1 staan; oude rijen worden alleen verwijderd in lijsttabellen die in deze run rijen krijgen. Bestond al. Besloten om incrementeel laden als apart onderwerp aan te pakken.
 - **Opmaak:** `source/local/source.go` en `source/sqldb/source.go` waren op `main` al niet `gofmt`-schoon (dubbele lege regel); niet aangepast.
 - **Bug luscii:** sleutels in `json_options` worden naar kleine letters omgezet, `endpoint.table` niet. Bij een tabelnaam met hoofdletters worden de instellingen stil genegeerd.
 - **Velden voor later:** `fhir.profile`, `output.type: datalake` en `output.datalake` doen nog niets; bewust behouden, in de beschrijving gemarkeerd als "nog niet in gebruik".

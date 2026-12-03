@@ -49,14 +49,12 @@ sources:
     dir: "test/data/sim"
     delimiter: ";"
     json_options:
-      journeys:
-        primary_key_field: id             # primary key of sim_journeys
-        children:
-          responsible_user_groups: {}     # -> sim_journeys_responsible_user_groups, no deeper nesting
-          steps:                          # -> sim_journeys_steps, recurse one level further
-            primary_key_field: id
-            children:
-              completions: {}             # -> sim_journeys_steps_completions
+      journeys:                           # journeys.json -> sim_journeys
+        primary_key_field: id
+      journeys.responsible_user_groups:   # list in every journey -> sim_journeys_responsible_user_groups
+      journeys.steps:                     # list in every journey -> sim_journeys_steps
+        primary_key_field: step_nr        # unique within one journey
+      journeys.steps.completions:         # list in every step -> sim_journeys_steps_completions
 
   zbj-test:
     type: sftp

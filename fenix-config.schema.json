@@ -84,55 +84,22 @@
       "description": "FHIRConfig is hoe de stagingdata naar FHIR-resources wordt omgezet.",
       "markdownDescription": "FHIRConfig is hoe de stagingdata naar FHIR-resources wordt omgezet."
     },
-    "JSONFileOptions": {
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "children": {
-                "minProperties": 1
-              }
-            },
-            "required": [
-              "children"
-            ]
-          },
-          "then": {
-            "required": [
-              "primary_key_field"
-            ]
-          }
-        }
-      ],
+    "JSONTableOptions": {
       "properties": {
         "primary_key_field": {
           "type": "string",
-          "description": "Verplicht als er `children` zijn, anders optioneel. Veld waarvan de waarde in elk record ingevuld en uniek is. Het wordt de primaire sleutel van de tabel, en child-rijen bewaren deze waarde om naar hun parent te verwijzen.\n\nVoorbeeld: `primary_key_field: id` bij `journeys` → elke rij in `pja_journeys_steps` krijgt een kolom `pja_journeys_id` met de `id` van de bijbehorende journey.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor, dan wordt de tabel niet geladen.",
+          "description": "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.",
           "examples": [
-            "id"
+            "id",
+            "step_nr"
           ],
-          "markdownDescription": "Verplicht als er `children` zijn, anders optioneel. Veld waarvan de waarde in elk record ingevuld en uniek is. Het wordt de primaire sleutel van de tabel, en child-rijen bewaren deze waarde om naar hun parent te verwijzen.\n\nVoorbeeld: `primary_key_field: id` bij `journeys` → elke rij in `pja_journeys_steps` krijgt een kolom `pja_journeys_id` met de `id` van de bijbehorende journey.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor, dan wordt de tabel niet geladen."
-        },
-        "children": {
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/JSONFileOptions"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "type": "object",
-          "description": "Optioneel. Lijsten binnen elk record die een eigen tabel worden, met de veldnaam als sleutel.\n\nDe child-tabel heet `\u003cparent-tabel\u003e_\u003cveld\u003e`. Gebruik `{}` voor \"eigen tabel, verder geen instructies\", of geef opnieuw `primary_key_field` en `children` om nog een niveau dieper te splitsen.\n\nVoorbeeld:\n```yaml\nchildren:\n  steps:\n    primary_key_field: id\n    children:\n      completions: {}\n```\n\nEen lijst die hier niet genoemd wordt, blijft als JSON-tekst in de parent-rij staan.",
-          "markdownDescription": "Optioneel. Lijsten binnen elk record die een eigen tabel worden, met de veldnaam als sleutel.\n\nDe child-tabel heet `\u003cparent-tabel\u003e_\u003cveld\u003e`. Gebruik `{}` voor \"eigen tabel, verder geen instructies\", of geef opnieuw `primary_key_field` en `children` om nog een niveau dieper te splitsen.\n\nVoorbeeld:\n```yaml\nchildren:\n  steps:\n    primary_key_field: id\n    children:\n      completions: {}\n```\n\nEen lijst die hier niet genoemd wordt, blijft als JSON-tekst in de parent-rij staan."
+          "markdownDescription": "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen."
         }
       },
       "additionalProperties": false,
       "type": "object",
-      "description": "Hoe één JSON-bestand (of child-lijst) over stagingtabellen wordt verdeeld.\n\n`{}` betekent: één tabel, geneste lijsten blijven JSON-tekst.",
-      "markdownDescription": "Hoe één JSON-bestand (of child-lijst) over stagingtabellen wordt verdeeld.\n\n`{}` betekent: één tabel, geneste lijsten blijven JSON-tekst."
+      "description": "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; lijsten erin blijven dan JSON-tekst.",
+      "markdownDescription": "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; lijsten erin blijven dan JSON-tekst."
     },
     "LocalOutputConfig": {
       "properties": {
@@ -390,11 +357,21 @@
         },
         "json_options": {
           "additionalProperties": {
-            "$ref": "#/$defs/JSONFileOptions"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/JSONTableOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "propertyNames": {
+            "pattern": "^[^.]+(\\.[^.]+)*$"
           },
           "type": "object",
-          "description": "Optioneel, bij `local`, `sftp` en `luscii`. Per JSON-bestand: hoe de records over tabellen worden verdeeld. De sleutel is de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is de sleutel de `table` van het endpoint.\n\nVoorbeeld:\n```yaml\njson_options:\n  journeys:\n    primary_key_field: id\n    children:\n      steps: {}\n```\n\nBij een `local`-bron `pja` geeft dit de tabellen `pja_journeys` en `pja_journeys_steps`.",
-          "markdownDescription": "Optioneel, bij `local`, `sftp` en `luscii`. Per JSON-bestand: hoe de records over tabellen worden verdeeld. De sleutel is de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is de sleutel de `table` van het endpoint.\n\nVoorbeeld:\n```yaml\njson_options:\n  journeys:\n    primary_key_field: id\n    children:\n      steps: {}\n```\n\nBij een `local`-bron `pja` geeft dit de tabellen `pja_journeys` en `pja_journeys_steps`."
+          "description": "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: één regel per tabel.\n\n- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is het de `table` van het endpoint.\n- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\nVoorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n  journeys:                    # tabel pja_journeys\n    primary_key_field: id\n  journeys.steps:              # tabel pja_journeys_steps\n    primary_key_field: step_nr\n  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\nElke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft `pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\nEen lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam met een punt erin kan hier niet worden gebruikt.",
+          "markdownDescription": "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: één regel per tabel.\n\n- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is het de `table` van het endpoint.\n- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\nVoorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n  journeys:                    # tabel pja_journeys\n    primary_key_field: id\n  journeys.steps:              # tabel pja_journeys_steps\n    primary_key_field: step_nr\n  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\nElke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft `pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\nEen lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam met een punt erin kan hier niet worden gebruikt."
         }
       },
       "additionalProperties": false,
@@ -422,8 +399,8 @@
             "postgres",
             "sqlserver"
           ],
-          "description": "Optioneel. Soort database. Standaard: `sqlite`.",
-          "markdownDescription": "Optioneel. Soort database. Standaard: `sqlite`."
+          "description": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\".",
+          "markdownDescription": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\"."
         },
         "driver": {
           "type": "string",

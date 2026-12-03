@@ -155,6 +155,10 @@ func (c *Config) EffectiveLogLevel() string {
 // StagingConfig is de database waarin brondata wordt geladen vóór de conversie.
 type StagingConfig struct {
 	// Optioneel. Soort database. Standaard: `sqlite`.
+	//
+	// Let op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.
+	// Bij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer
+	// (zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt "insert failed".
 	Database string `yaml:"database" jsonschema:"enum=sqlite,enum=postgres,enum=sqlserver"`
 
 	// Optioneel, bij `sqlite`. Driver. `sqlite` (standaard) is puur Go; `sqlite3` heeft CGO en een C-compiler nodig.

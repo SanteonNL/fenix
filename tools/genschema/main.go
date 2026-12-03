@@ -100,7 +100,7 @@ func buildSchema() (*jsonschema.Schema, error) {
 	if !found {
 		return nil, fmt.Errorf("SourceConfig definition not found")
 	}
-	schema.Definitions["JSONFileOptions"] = jsonFileOptionsSchema()
+	schema.Definitions["JSONTableOptions"] = jsonTableOptionsSchema()
 	sourceSchema.Properties.Set("json_options", jsonOptionsSchema())
 	sourceSchema.AllOf = sourceTypeRules(sourceSchema)
 
@@ -108,64 +108,63 @@ func buildSchema() (*jsonschema.Schema, error) {
 	return schema, nil
 }
 
-// jsonOptionsSchema describes the json_options block of a source. The Go field is an
-// untyped map[string]interface{}, so reflection cannot see its structure.
+// jsonOptionsSchema describes the json_options block of a source: one entry per table, named
+// by its path in the JSON. The Go field is an untyped map[string]interface{}, so reflection
+// cannot see its structure. That a list table needs its parent listed with a
+// primary_key_field cannot be expressed in JSON Schema; Fenix checks it at startup.
 func jsonOptionsSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{
 		Type: "object",
-		Description: "Optioneel, bij `local`, `sftp` en `luscii`. Per JSON-bestand: hoe de records over tabellen worden verdeeld. " +
-			"De sleutel is de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). " +
-			"Bij `luscii` is de sleutel de `table` van het endpoint.\n\n" +
-			"Voorbeeld:\n```yaml\njson_options:\n  journeys:\n    primary_key_field: id\n    children:\n      steps: {}\n```\n\n" +
-			"Bij een `local`-bron `pja` geeft dit de tabellen `pja_journeys` en `pja_journeys_steps`.",
-		AdditionalProperties: &jsonschema.Schema{Ref: "#/$defs/JSONFileOptions"},
+		Description: "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: " +
+			"één regel per tabel.\n\n" +
+			"- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). " +
+			"Bij `luscii` is het de `table` van het endpoint.\n" +
+			"- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk " +
+			"record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\n" +
+			"Voorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n" +
+			"  journeys:                    # tabel pja_journeys\n" +
+			"    primary_key_field: id\n" +
+			"  journeys.steps:              # tabel pja_journeys_steps\n" +
+			"    primary_key_field: step_nr\n" +
+			"  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\n" +
+			"Elke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft " +
+			"`pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\n" +
+			"Een lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam " +
+			"met een punt erin kan hier niet worden gebruikt.",
+		PropertyNames: &jsonschema.Schema{Pattern: `^[^.]+(\.[^.]+)*$`},
+		AdditionalProperties: &jsonschema.Schema{
+			AnyOf: []*jsonschema.Schema{
+				{Ref: "#/$defs/JSONTableOptions"},
+				{Type: "null"}, // an empty value: a table without a primary key
+			},
+		},
 	}
 }
 
-// jsonFileOptionsSchema describes the options for one JSON file or child list.
-// It mirrors local.JSONFileConfig and refers to itself for nested children.
-func jsonFileOptionsSchema() *jsonschema.Schema {
+// jsonTableOptionsSchema describes the options of one table in json_options.
+// It mirrors the options that local.ParseJSONOptions accepts.
+func jsonTableOptionsSchema() *jsonschema.Schema {
 	properties := jsonschema.NewProperties()
 	properties.Set("primary_key_field", &jsonschema.Schema{
 		Type: "string",
-		Description: "Verplicht als er `children` zijn, anders optioneel. Veld waarvan de waarde in elk record " +
-			"ingevuld en uniek is. Het wordt de primaire sleutel van de tabel, en child-rijen bewaren deze waarde " +
-			"om naar hun parent te verwijzen.\n\n" +
-			"Voorbeeld: `primary_key_field: id` bij `journeys` → elke rij in `pja_journeys_steps` krijgt een kolom " +
-			"`pja_journeys_id` met de `id` van de bijbehorende journey.\n\n" +
-			"Heeft een record geen waarde, of komt een waarde dubbel voor, dan wordt de tabel niet geladen.",
-		Examples: []any{"id"},
+		Description: "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. " +
+			"Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder " +
+			"krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n" +
+			"- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n" +
+			"- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. " +
+			"Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\n" +
+			"Kolomnaam in de tabellen eronder: `<tabel>_<veld>`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\n" +
+			"Heeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record " +
+			"erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.",
+		Examples: []any{"id", "step_nr"},
 	})
-	properties.Set("children", &jsonschema.Schema{
-		Type: "object",
-		Description: "Optioneel. Lijsten binnen elk record die een eigen tabel worden, met de veldnaam als sleutel.\n\n" +
-			"De child-tabel heet `<parent-tabel>_<veld>`. Gebruik `{}` voor \"eigen tabel, verder geen " +
-			"instructies\", of geef opnieuw `primary_key_field` en `children` om nog een niveau dieper te splitsen.\n\n" +
-			"Voorbeeld:\n```yaml\nchildren:\n  steps:\n    primary_key_field: id\n    children:\n      completions: {}\n```\n\n" +
-			"Een lijst die hier niet genoemd wordt, blijft als JSON-tekst in de parent-rij staan.",
-		AdditionalProperties: &jsonschema.Schema{
-			AnyOf: []*jsonschema.Schema{
-				{Ref: "#/$defs/JSONFileOptions"},
-				{Type: "null"}, // an empty value means the same as {}
-			},
-		},
-	})
-	// Child rows link to their parent through the primary key, so children require one.
-	atLeastOneChild := uint64(1)
-	hasChildren := jsonschema.NewProperties()
-	hasChildren.Set("children", &jsonschema.Schema{MinProperties: &atLeastOneChild})
-	childrenNeedPrimaryKey := &jsonschema.Schema{
-		If:   &jsonschema.Schema{Properties: hasChildren, Required: []string{"children"}},
-		Then: &jsonschema.Schema{Required: []string{"primary_key_field"}},
-	}
 
 	return &jsonschema.Schema{
 		Type:                 "object",
 		Properties:           properties,
-		AllOf:                []*jsonschema.Schema{childrenNeedPrimaryKey},
 		AdditionalProperties: jsonschema.FalseSchema,
-		Description: "Hoe één JSON-bestand (of child-lijst) over stagingtabellen wordt verdeeld.\n\n" +
-			"`{}` betekent: één tabel, geneste lijsten blijven JSON-tekst.",
+		Description: "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; " +
+			"lijsten erin blijven dan JSON-tekst.",
 	}
 }
 
