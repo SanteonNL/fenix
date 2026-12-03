@@ -463,23 +463,45 @@ func (fc *FHIRConverter) buildResources(resources map[string]ResourceResult, roo
 	return result
 }
 
-// SplitStatements splits a SQL string on ";" into individual non-empty statements.
-// Lines that consist only of comments are skipped.
+// SplitStatements splits a SQL string on ";" into individual non-empty
+// statements, and removes "--" comments. Both only outside quoted strings and
+// identifiers: a search value rendered into a literal can hold ";" or "--",
+// and must neither start a statement of its own nor cut off the closing quote.
 func SplitStatements(sql string) []string {
 	var statements []string
-	for _, raw := range strings.Split(sql, ";") {
-		var lines []string
-		for _, line := range strings.Split(raw, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if trimmed != "" && !strings.HasPrefix(trimmed, "--") {
-				lines = append(lines, line)
-			}
+	var current strings.Builder
+	flush := func() {
+		if statement := strings.TrimSpace(current.String()); statement != "" {
+			statements = append(statements, statement)
 		}
-		stmt := strings.TrimSpace(strings.Join(lines, "\n"))
-		if stmt != "" {
-			statements = append(statements, stmt)
+		current.Reset()
+	}
+
+	var openQuote byte // the quote character of the string or identifier we are in, or 0
+	for i := 0; i < len(sql); i++ {
+		char := sql[i]
+		switch {
+		case openQuote != 0:
+			// A doubled quote ('') closes and at once reopens the string.
+			current.WriteByte(char)
+			if char == openQuote {
+				openQuote = 0
+			}
+		case char == '\'' || char == '"':
+			openQuote = char
+			current.WriteByte(char)
+		case char == '-' && i+1 < len(sql) && sql[i+1] == '-':
+			for i < len(sql) && sql[i] != '\n' {
+				i++
+			}
+			current.WriteByte('\n')
+		case char == ';':
+			flush()
+		default:
+			current.WriteByte(char)
 		}
 	}
+	flush()
 	return statements
 }
 

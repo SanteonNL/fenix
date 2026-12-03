@@ -129,11 +129,11 @@ func (l *Loader) load(
 			func(e execer, row map[string]interface{}) error {
 				return loaderUpsert(e, table, cols, cfg.IDField, row)
 			},
-			func(row map[string]interface{}, err error) {
+			func(_ map[string]interface{}, err error) {
 				if rowErr == nil {
 					rowErr = &RowLoadError{Table: table}
 				}
-				rowErr.addFailure(cfg.IDField, row[cfg.IDField], err)
+				rowErr.addFailure(err)
 			})
 	case parentFKCol != "":
 		// Child table in incremental-parent mode: stale rows already removed, just insert.
@@ -144,11 +144,11 @@ func (l *Loader) load(
 			func(e execer, row map[string]interface{}) error {
 				return loaderWrite(e, table, cols, row)
 			},
-			func(row map[string]interface{}, err error) {
+			func(_ map[string]interface{}, err error) {
 				if rowErr == nil {
 					rowErr = &RowLoadError{Table: table}
 				}
-				rowErr.addFailure(parentFKCol, row[parentFKCol], err)
+				rowErr.addFailure(err)
 			})
 	default:
 		if err := loaderRecreate(db, table, cols, cfg.IDField); err != nil {
@@ -246,16 +246,6 @@ func (l *Loader) validateConfig(table string, records []map[string]interface{}, 
 	}
 }
 
-// logKeyField returns the zerolog field name to tag a row-error with the
-// value of its key column, falling back to a generic name when no key
-// column is configured (e.g. child tables without an id_field).
-func logKeyField(col string) string {
-	if col == "" {
-		return "row_key"
-	}
-	return col
-}
-
 // isDuplicateKeyErr reports whether err is a primary-key/unique constraint
 // violation, as opposed to some other insert failure (bad type, closed db, etc).
 func isDuplicateKeyErr(err error) bool {
@@ -290,21 +280,21 @@ func (l *Loader) writeBatched(
 
 // writeRows inserts rows into table in batched transactions. Duplicate-key failures
 // (the common case: the source file contains the same id_field value more than
-// once) are counted and reported as a single aggregated summary with sample IDs,
-// instead of one failure per row, via the returned *RowLoadError.
+// once) are counted and reported as a single aggregated summary, instead of one
+// failure per row, via the returned *RowLoadError.
 func (l *Loader) writeRows(db *sqlx.DB, table string, cols []string, idField string, rows []map[string]interface{}) *RowLoadError {
 	var rowErr *RowLoadError
 	l.writeBatched(db, table, rows,
 		func(e execer, row map[string]interface{}) error { return loaderWrite(e, table, cols, row) },
-		func(row map[string]interface{}, err error) {
+		func(_ map[string]interface{}, err error) {
 			if rowErr == nil {
 				rowErr = &RowLoadError{Table: table}
 			}
 			if idField != "" && isDuplicateKeyErr(err) {
-				rowErr.addDuplicate(fmt.Sprintf("%v", row[idField]))
+				rowErr.addDuplicate(idField)
 				return
 			}
-			rowErr.addFailure(idField, row[idField], err)
+			rowErr.addFailure(err)
 		})
 	return rowErr
 }

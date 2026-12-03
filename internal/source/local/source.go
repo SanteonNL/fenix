@@ -112,7 +112,7 @@ func (s *Source) insertBatch(db *sqlx.DB, table string, cols []string, rows []ma
 			if *rowErr == nil {
 				*rowErr = &RowLoadError{Table: table}
 			}
-			(*rowErr).addFailure("", nil, err)
+			(*rowErr).addFailure(err)
 		})
 }
 

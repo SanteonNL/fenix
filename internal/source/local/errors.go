@@ -6,13 +6,16 @@ import (
 )
 
 // RowLoadError aggregates row-level write failures for a single table load.
-// Duplicate-key failures are counted/sampled rather than listed individually,
-// since the common case is the same source key repeated many times.
+// Duplicate-key failures are counted rather than listed individually, since
+// the common case is the same source key repeated many times.
+//
+// It never holds a value from a row: a key such as a patient number would
+// otherwise end up in the logs, since the caller logs the error.
 type RowLoadError struct {
-	Table              string
-	Failed             []error // non-duplicate row failures, each already wrapped with its row key
-	DuplicateKeys      int
-	DuplicateKeySample []string // up to 20 ids
+	Table            string
+	Failed           []error // non-duplicate row failures
+	DuplicateKeys    int
+	DuplicateKeyName string // the id_field whose values were duplicated
 }
 
 func (e *RowLoadError) Error() string {
@@ -21,8 +24,7 @@ func (e *RowLoadError) Error() string {
 		parts = append(parts, fmt.Sprintf("%d row(s) failed (first: %s)", len(e.Failed), e.Failed[0]))
 	}
 	if e.DuplicateKeys > 0 {
-		parts = append(parts, fmt.Sprintf("%d duplicate key(s) skipped (ids: %s)",
-			e.DuplicateKeys, strings.Join(e.DuplicateKeySample, ", ")))
+		parts = append(parts, fmt.Sprintf("%d row(s) skipped with a duplicate %s", e.DuplicateKeys, e.DuplicateKeyName))
 	}
 	return fmt.Sprintf("table %s: %s", e.Table, strings.Join(parts, "; "))
 }
@@ -32,21 +34,13 @@ func (e *RowLoadError) empty() bool {
 	return e == nil || (len(e.Failed) == 0 && e.DuplicateKeys == 0)
 }
 
-// addFailure records a non-duplicate row failure, tagged with its key column
-// value when one is known (rows with no id_field, e.g. flat CSV/JSON inserts,
-// pass a nil keyVal and are recorded untagged).
-func (e *RowLoadError) addFailure(keyField string, keyVal interface{}, err error) {
-	if keyVal == nil {
-		e.Failed = append(e.Failed, err)
-		return
-	}
-	e.Failed = append(e.Failed, fmt.Errorf("%s=%v: %w", logKeyField(keyField), keyVal, err))
+// addFailure records a non-duplicate row failure.
+func (e *RowLoadError) addFailure(err error) {
+	e.Failed = append(e.Failed, err)
 }
 
-// addDuplicate records a duplicate-key row, sampling up to 20 ids.
-func (e *RowLoadError) addDuplicate(id string) {
+// addDuplicate counts a row skipped because its keyField value was already loaded.
+func (e *RowLoadError) addDuplicate(keyField string) {
 	e.DuplicateKeys++
-	if len(e.DuplicateKeySample) < 20 {
-		e.DuplicateKeySample = append(e.DuplicateKeySample, id)
-	}
+	e.DuplicateKeyName = keyField
 }

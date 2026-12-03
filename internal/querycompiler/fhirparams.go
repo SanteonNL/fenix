@@ -16,6 +16,10 @@ import "strings"
 //
 //	{{if .effective_from}} AND effective_date >= '{{.effective_from}}'{{end}}
 //
+// The values come straight from the request, so every single-value var is
+// escaped for use inside a quoted SQL string literal: a template must always
+// put it between single quotes, never bare.
+//
 // Token params (type "token", e.g. Observation.code) additionally get
 // <field>_in: a ready-made SQL list for "col IN ({{.code_in}})". The FHIR
 // search code is a TARGET code, so when translate is set and a concept map
@@ -45,10 +49,10 @@ func buildTemplateVars(resourceType string, fhirParams map[string]string, pushdo
 		if info.paramType == "date" {
 			from, to := splitDateValue(value)
 			if from != "" {
-				vars[field+"_from"] = from
+				vars[field+"_from"] = sqlStringContent(from)
 			}
 			if to != "" {
-				vars[field+"_to"] = to
+				vars[field+"_to"] = sqlStringContent(to)
 			}
 		} else if info.paramType == "token" && len(tokenAlternatives(value)) > 1 {
 			// A comma is an OR: every alternative goes into <field>_in, and no
@@ -73,7 +77,7 @@ func buildTemplateVars(resourceType string, fhirParams map[string]string, pushdo
 				vars[field+"_in"] = sqlList(codes)
 			}
 		} else {
-			vars[field] = value
+			vars[field] = sqlStringContent(value)
 			if info.paramType == "token" {
 				system, code, hasSystem := strings.Cut(value, "|")
 				if !hasSystem {
@@ -89,7 +93,7 @@ func buildTemplateVars(resourceType string, fhirParams map[string]string, pushdo
 				}
 				vars[field+"_in"] = sqlList([]string{code})
 				if system != "" {
-					vars[field+"_system"] = system
+					vars[field+"_system"] = sqlStringContent(system)
 				}
 			}
 		}
@@ -180,7 +184,15 @@ func sqlList(values []string) string {
 	}
 	quoted := make([]string, len(values))
 	for i, v := range values {
-		quoted[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
+		quoted[i] = "'" + sqlStringContent(v) + "'"
 	}
 	return strings.Join(quoted, ", ")
+}
+
+// sqlStringContent escapes value for use between the single quotes of a SQL
+// string literal, by doubling every single quote: x' OR '1'='1 stays one
+// literal instead of ending it. Standard SQL, as in SQLite, PostgreSQL and SQL
+// Server; not enough for a database that treats a backslash as an escape.
+func sqlStringContent(value string) string {
+	return strings.ReplaceAll(value, "'", "''")
 }
