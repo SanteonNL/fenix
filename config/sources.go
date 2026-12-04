@@ -13,32 +13,22 @@ import (
 // BuildSource constructs the Source for the given config entry using the source registry.
 // The caller must blank-import the source type packages they need so their init() runs:
 //
-//	_ "github.com/SanteonNL/fenix/source/luscii"
-//	_ "github.com/SanteonNL/fenix/source/sqldb"
-//	_ "github.com/SanteonNL/fenix/source/local"
-//	_ "github.com/SanteonNL/fenix/source/sftp"
+//	_ "github.com/SanteonNL/fenix/source/luscii" // type api, application luscii
+//	_ "github.com/SanteonNL/fenix/source/sqldb"  // type sqldb
+//	_ "github.com/SanteonNL/fenix/source/local"  // type local_files
+//	_ "github.com/SanteonNL/fenix/source/sftp"   // type sftp_files
 func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath string, log zerolog.Logger) (source.Source, error) {
 	stagingDir := sc.StagingDir
 	if stagingDir == "" {
 		stagingDir = filepath.Join("queries", name, "staging")
 	}
 
-	endpointsRaw := make([]interface{}, len(sc.Endpoints))
-	for i, ep := range sc.Endpoints {
-		endpointsRaw[i] = map[string]interface{}{
-			"path":        ep.Path,
-			"table":       ep.Table,
-			"since_param": ep.SinceParam,
-			"end_param":   ep.EndParam,
-		}
-	}
-
-	configMap := map[string]interface{}{
+	configMap := map[string]any{
 		"type":              sc.Type,
+		"application":       sc.Application,
 		"base_url":          sc.BaseURL,
 		"api_key":           sc.APIKey,
 		"dir":               resolvePath(repoRoot, sc.Dir),
-		"delimiter":         sc.Delimiter,
 		"connection_string": sc.ConnectionString,
 		"staging_dir":       resolvePath(repoRoot, stagingDir),
 		"watermark_path":    watermarkPath,
@@ -47,11 +37,27 @@ func BuildSource(name string, sc SourceConfig, repoRoot string, watermarkPath st
 		"username":          sc.Username,
 		"key_file":          resolvePath(repoRoot, sc.KeyFile),
 		"remote_dir":        sc.RemoteDir,
-		"endpoints":         endpointsRaw,
-		"json_options":      sc.JSONOptions,
+		"tables":            tableSpecs(sc.Tables),
 	}
 
 	return source.Build(sc.Type, name, configMap, log)
+}
+
+// tableSpecs turns the `tables` block of a source into table specs, sorted by name.
+// An entry without settings (pja_journeys.responsible_user_groups:) is a table without a key.
+func tableSpecs(tables map[string]*TableConfig) []source.TableSpec {
+	specs := make([]source.TableSpec, 0, len(tables))
+	for _, tableName := range sortedKeys(tables) {
+		spec := source.TableSpec{Name: tableName}
+		if tableConfig := tables[tableName]; tableConfig != nil {
+			spec.File = tableConfig.File
+			spec.Endpoint = tableConfig.Endpoint
+			spec.Delimiter = tableConfig.Delimiter
+			spec.PrimaryKey = tableConfig.PrimaryKey
+		}
+		specs = append(specs, spec)
+	}
+	return specs
 }
 
 // NewFileWriter creates a staging file writer from cfg, or returns nil when

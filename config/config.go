@@ -50,63 +50,45 @@ type Config struct {
 	// Optioneel. Waar en in welk formaat de FHIR-uitvoer wordt geschreven.
 	Output OutputConfig `yaml:"output"`
 
-	// Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam.
-	// Bij `local` en `sftp` wordt die naam het begin van elke stagingtabel.
-	//
-	// Voorbeeld: een bron `pja` die `journeys.json` leest, maakt de tabel `pja_journeys`.
+	// Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam,
+	// bijvoorbeeld `pja` of `luscii`. Per bron staat onder `tables` welke tabellen Fenix aanmaakt.
 	Sources SourcesConfig `yaml:"sources"`
 }
 
 // SourcesConfig maps source name (e.g. "luscii") to its configuration.
 type SourcesConfig map[string]SourceConfig
 
-// EndpointConfig is één Luscii-API-endpoint dat in een eigen stagingtabel wordt geladen.
-type EndpointConfig struct {
-	// Verplicht. URL-pad van het endpoint, achter `base_url`. Voorbeeld: `/v1/patients`.
-	Path string `yaml:"path" jsonschema:"required"`
-
-	// Verplicht. Stagingtabel waarin de records komen. Voorbeeld: `luscii_patients`.
-	Table string `yaml:"table" jsonschema:"required"`
-
-	// Optioneel. Queryparameter voor "gewijzigd sinds". Als deze is ingevuld, haalt een volgende run
-	// alleen records op die sinds de vorige run zijn gewijzigd (incrementeel laden). Werkt alleen als
-	// `json_options.<table>.primary_key_field` is ingevuld, zodat gewijzigde rijen vervangen kunnen worden.
-	// Voorbeeld: `startDate`.
-	SinceParam string `yaml:"since_param"`
-
-	// Optioneel. Queryparameter voor het einde van de periode; wordt samen met `since_param` meegestuurd.
-	// Voorbeeld: `endDate`.
-	EndParam string `yaml:"end_param"`
-}
-
 // SourceConfig is één bron. Welke velden gelden, hangt af van `type`; het schema
 // markeert velden die niet bij het gekozen type horen.
 type SourceConfig struct {
-	// Verplicht. Soort bron; elk type gebruikt zijn eigen velden.
+	// Verplicht. Waar de data vandaan komt; elk type gebruikt zijn eigen velden.
 	//
-	// - `local`: leest CSV- en JSON-bestanden uit een map. Verplicht: `dir`.
-	// - `sftp`: downloadt CSV- en JSON-bestanden van een SFTP-server en leest ze daarna als `local`. Verplicht: `host`, `username`, `key_file`.
-	// - `sqldb`: voert SQL-queries uit op een externe database. Verplicht: `connection_string`.
-	// - `luscii`: haalt records op via de Luscii-REST-API. Verplicht: `base_url`, `api_key`, `endpoints`.
+	// - `local_files`: CSV- en JSON-bestanden in een map op deze computer. Verplicht: `dir`, `tables`.
+	// - `sftp_files`: CSV- en JSON-bestanden op een SFTP-server; Fenix downloadt ze en leest ze daarna
+	//   zoals `local_files`. Verplicht: `host`, `username`, `key_file`, `tables`.
+	// - `api`: een applicatie met een API, zoals Luscii. Fenix weet zelf hoe die API werkt;
+	//   jij kiest de applicatie en de tabellen. Verplicht: `application`, `api_key`, `tables`.
+	// - `sqldb`: SQL-queries op een externe database. Verplicht: `connection_string`.
 	//
 	// Een type werkt alleen als het programma dat Fenix draait dat type bevat; anders wordt de bron
 	// overgeslagen met "unknown source type" in de log.
-	Type string `yaml:"type" jsonschema:"required,enum=local,enum=sftp,enum=sqldb,enum=luscii"`
+	Type string `yaml:"type" jsonschema:"required,enum=local_files,enum=sftp_files,enum=api,enum=sqldb"`
 
-	// Verplicht bij `luscii`. Basis-URL van de API. Voorbeeld: `https://vitalsapi.luscii.com`.
+	// Verplicht bij `api`. Welke applicatie het is. Fenix weet per applicatie hoe de API werkt
+	// (adres, inloggen, pagina's), dus dat hoef je niet in te vullen.
+	Application string `yaml:"application" jsonschema:"enum=luscii"`
+
+	// Optioneel, bij `api`. Adres van de API, alleen als het afwijkt van wat Fenix voor de applicatie
+	// kent (bij Luscii: `https://vitalsapi.luscii.com`).
 	BaseURL string `yaml:"base_url"`
 
-	// Verplicht bij `luscii`. API-sleutel, meegestuurd als Bearer-token. Zet hier een omgevingsvariabele,
-	// niet de sleutel zelf. Voorbeeld: `${LUSCII_API_KEY}`.
+	// Verplicht bij `api`. API-sleutel. Zet hier een omgevingsvariabele, niet de sleutel zelf.
+	// Voorbeeld: `${LUSCII_API_KEY}`.
 	APIKey string `yaml:"api_key"`
 
-	// Verplicht bij `local`. Map met de `.csv`- en `.json`-bestanden die geladen worden. Elk bestand
-	// wordt een tabel `<bron>_<bestandsnaam>`. Voorbeeld: `test/data/sim`.
+	// Verplicht bij `local_files`. Map op deze computer met de bestanden uit `tables`.
+	// Voorbeeld: `test/data/sim`.
 	Dir string `yaml:"dir"`
-
-	// Optioneel, bij `local` en `sftp`. Scheidingsteken tussen kolommen in CSV-bestanden (één teken).
-	// Standaard: `,`. Voorbeeld: `";"`.
-	Delimiter string `yaml:"delimiter"`
 
 	// Verplicht bij `sqldb`. Connectionstring van de database. Zet inloggegevens in omgevingsvariabelen.
 	// Voorbeeld: `server=127.0.0.1;port=1433;user id=${HIX_USER};password=${HIX_PASSWORD};database=hix`.
@@ -116,28 +98,90 @@ type SourceConfig struct {
 	// wordt een stagingtabel. Standaard: `queries/<bron>/staging`.
 	StagingDir string `yaml:"staging_dir"`
 
-	// Verplicht bij `sftp`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`.
+	// Verplicht bij `sftp_files`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`.
 	Host string `yaml:"host"`
 
-	// Optioneel, bij `sftp`. Poort van de SFTP-server. Standaard: `22`.
+	// Optioneel, bij `sftp_files`. Poort van de SFTP-server. Standaard: `22`.
 	Port int `yaml:"port"`
 
-	// Verplicht bij `sftp`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`.
+	// Verplicht bij `sftp_files`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`.
 	Username string `yaml:"username"`
 
-	// Verplicht bij `sftp`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.
+	// Verplicht bij `sftp_files`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.
 	// Voorbeeld: `C:\\Users\\<gebruiker>\\.ssh\\id_rsa`.
 	KeyFile string `yaml:"key_file"`
 
-	// Optioneel, bij `sftp`. Map op de server waaruit bestanden worden gedownload. Standaard: `/`. Voorbeeld: `/pja`.
+	// Optioneel, bij `sftp_files`. Map op de server met de bestanden uit `tables`. Standaard: `/`. Voorbeeld: `/pja`.
 	RemoteDir string `yaml:"remote_dir"`
 
-	// Verplicht bij `luscii`. De API-endpoints die worden opgehaald; elk vult een eigen stagingtabel.
-	Endpoints []EndpointConfig `yaml:"endpoints"`
+	// Verplicht bij `local_files`, `sftp_files` en `api`. De tabellen die Fenix aanmaakt in de
+	// stagingdatabase: één regel per tabel. Alleen wat hier staat, wordt geladen.
+	//
+	// - Een naam zonder punt is een tabel uit een bestand (`file`) of een endpoint (`endpoint`).
+	// - Een naam met een punt is een tabel uit een lijst in elk record van de tabel vóór de punt:
+	//   `pja_journeys.steps` is de lijst `steps` in elk zorgpad. De data komt uit dezelfde bron als
+	//   die tabel, dus zo'n regel heeft geen `file` of `endpoint`. Een lijst in die lijst:
+	//   `pja_journeys.steps.completions`.
+	//
+	// Voorbeeld:
+	//
+	// ```yaml
+	// tables:
+	//   pja_journeys:              # tabel pja_journeys
+	//     file: journeys.json
+	//     primary_key: id
+	//   pja_journeys.steps:        # tabel pja_journeys_steps
+	//     primary_key: step_nr
+	//   pja_treatments:            # tabel pja_treatments
+	//     file: treatments.csv
+	//     delimiter: ";"
+	// ```
+	//
+	// Wat géén eigen tabel nodig heeft: een genest object (één item, zoals `"sender": {"id": 7}`) wordt
+	// vanzelf kolommen in dezelfde tabel (`sender_id`). Een lijst die hier niet staat, en tekst met JSON
+	// erin, blijven tekst in één kolom.
+	//
+	// De naam is precies de tabelnaam in de database (een punt wordt `_`) en komt over alle bronnen
+	// maar één keer voor; hoofdletters tellen daarbij niet mee.
+	//
+	// Let op: de queries die na het laden op de stagingdatabase draaien, gebruiken deze tabelnamen.
+	// Verander een naam alleen als je de queries ook aanpast; anders vindt de query de tabel niet meer.
+	Tables map[string]*TableConfig `yaml:"tables"`
+}
 
-	// Optioneel, bij `local`, `sftp` en `luscii`. Hoe JSON-records over tabellen worden verdeeld.
-	// (De beschrijving in het schema staat in tools/genschema, omdat dit veld nog geen vaste structuur heeft.)
-	JSONOptions map[string]interface{} `yaml:"json_options"`
+// TableConfig is één tabel in `tables`.
+type TableConfig struct {
+	// Verplicht bij een tabel zonder punt in de naam, bij `local_files` en `sftp_files`. Het bestand dat
+	// deze tabel vult, in `dir` (of `remote_dir`). Een `.csv`- of `.json`-bestand; de extensie bepaalt
+	// hoe Fenix het leest. Eén bestand vult één tabel. Voorbeeld: `journeys.json`.
+	File string `yaml:"file"`
+
+	// Verplicht bij een tabel zonder punt in de naam, bij `api`. Waar de data in de API staat. Eén
+	// endpoint vult één tabel: twee endpoints in één tabel kan niet, voeg ze samen in de stap na
+	// staging. Voorbeeld: `/v1/alerts`.
+	Endpoint string `yaml:"endpoint"`
+
+	// Verplicht bij een `.csv`-bestand, niet toegestaan bij andere bestanden. Het teken tussen de
+	// kolommen. Bij ons is dat bijna altijd `";"`. Er is geen standaardwaarde: een verkeerd teken
+	// zou elke regel stil als één kolom laden. Voorbeeld: `";"`.
+	Delimiter string `yaml:"delimiter"`
+
+	// Verplicht als er een tabel uit een lijst in deze tabel komt (een regel met deze naam en een punt
+	// erachter), anders optioneel. Het veld dat een record aanwijst, zoals een id. Het wordt de primaire
+	// sleutel van de tabel, en de tabellen uit lijsten krijgen deze waarde als kolom om naar dit record
+	// te verwijzen.
+	//
+	// - Bij een tabel zonder punt (`pja_journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.
+	// - Bij een tabel uit een lijst (`pja_journeys.steps`): de waarde hoeft alleen uniek te zijn binnen
+	//   één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad
+	//   maar één keer.
+	//
+	// Kolomnaam in de tabellen eronder: `<tabel>_<veld>`, bijvoorbeeld `pja_journeys_id` en
+	// `pja_journeys_steps_step_nr`.
+	//
+	// Heeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde
+	// record erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.
+	PrimaryKey string `yaml:"primary_key"`
 }
 
 // EffectiveLogLevel returns the log level to use, applying the smart default:
@@ -158,7 +202,7 @@ type StagingConfig struct {
 	//
 	// Let op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.
 	// Bij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer
-	// (zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt "insert failed".
+	// (zie `tables` bij een bron). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt "insert failed".
 	Database string `yaml:"database" jsonschema:"enum=sqlite,enum=postgres,enum=sqlserver"`
 
 	// Optioneel, bij `sqlite`. Driver. `sqlite` (standaard) is puur Go; `sqlite3` heeft CGO en een C-compiler nodig.
@@ -288,8 +332,14 @@ func LoadConfig(filePath string) (*Config, error) {
 		},
 	}
 
+	if err := checkOldSourceFields(resolvedData); err != nil {
+		return nil, err
+	}
 	if err := decodeStrict(resolvedData, cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
+	}
+	if err := validateSources(cfg.Sources); err != nil {
+		return nil, fmt.Errorf("config validation failed: %w", err)
 	}
 	return cfg, nil
 }

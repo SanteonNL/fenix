@@ -40,10 +40,10 @@ type sourceTypeFields struct {
 // types are forbidden for a type, so a misplaced field is reported instead of ignored.
 // Once each source type has its own config struct (feedback point 9), derive this from those structs.
 var fieldsBySourceType = map[string]sourceTypeFields{
-	"local":  {allowed: []string{"dir", "delimiter", "json_options"}, required: []string{"dir"}},
-	"sftp":   {allowed: []string{"host", "port", "username", "key_file", "remote_dir", "delimiter", "json_options"}, required: []string{"host", "username", "key_file"}},
-	"sqldb":  {allowed: []string{"connection_string", "staging_dir"}, required: []string{"connection_string"}},
-	"luscii": {allowed: []string{"base_url", "api_key", "endpoints", "json_options"}, required: []string{"base_url", "api_key", "endpoints"}},
+	"local_files": {allowed: []string{"dir", "tables"}, required: []string{"dir", "tables"}},
+	"sftp_files":  {allowed: []string{"host", "port", "username", "key_file", "remote_dir", "tables"}, required: []string{"host", "username", "key_file", "tables"}},
+	"sqldb":       {allowed: []string{"connection_string", "staging_dir"}, required: []string{"connection_string"}},
+	"api":         {allowed: []string{"application", "base_url", "api_key", "tables"}, required: []string{"application", "api_key", "tables"}},
 }
 
 func main() {
@@ -100,72 +100,34 @@ func buildSchema() (*jsonschema.Schema, error) {
 	if !found {
 		return nil, fmt.Errorf("SourceConfig definition not found")
 	}
-	schema.Definitions["JSONTableOptions"] = jsonTableOptionsSchema()
-	sourceSchema.Properties.Set("json_options", jsonOptionsSchema())
+	if err := describeTableNames(sourceSchema); err != nil {
+		return nil, err
+	}
 	sourceSchema.AllOf = sourceTypeRules(sourceSchema)
 
 	addMarkdownDescriptions(schema)
 	return schema, nil
 }
 
-// jsonOptionsSchema describes the json_options block of a source: one entry per table, named
-// by its path in the JSON. The Go field is an untyped map[string]interface{}, so reflection
-// cannot see its structure. That a list table needs its parent listed with a
-// primary_key_field cannot be expressed in JSON Schema; Fenix checks it at startup.
-func jsonOptionsSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{
-		Type: "object",
-		Description: "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: " +
-			"één regel per tabel.\n\n" +
-			"- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). " +
-			"Bij `luscii` is het de `table` van het endpoint.\n" +
-			"- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk " +
-			"record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\n" +
-			"Voorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n" +
-			"  journeys:                    # tabel pja_journeys\n" +
-			"    primary_key_field: id\n" +
-			"  journeys.steps:              # tabel pja_journeys_steps\n" +
-			"    primary_key_field: step_nr\n" +
-			"  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\n" +
-			"Elke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft " +
-			"`pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\n" +
-			"Een lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam " +
-			"met een punt erin kan hier niet worden gebruikt.",
-		PropertyNames: &jsonschema.Schema{Pattern: `^[^.]+(\.[^.]+)*$`},
-		AdditionalProperties: &jsonschema.Schema{
-			AnyOf: []*jsonschema.Schema{
-				{Ref: "#/$defs/JSONTableOptions"},
-				{Type: "null"}, // an empty value: a table without a primary key
-			},
+// describeTableNames adds to the reflected `tables` property what reflection cannot see:
+// the form of a table name (parts separated by dots, none empty) and that an entry may be
+// empty (a list table without settings: pja_journeys.responsible_user_groups:). That a
+// list table needs the table before the dot listed with a primary_key, and which of file
+// and endpoint a table needs, depends on the other entries and on the source type; Fenix
+// checks that at startup (source/local/tables.go).
+func describeTableNames(sourceSchema *jsonschema.Schema) error {
+	tablesSchema, found := sourceSchema.Properties.Get("tables")
+	if !found {
+		return fmt.Errorf("SourceConfig has no tables property")
+	}
+	tablesSchema.PropertyNames = &jsonschema.Schema{Pattern: `^[^.]+(\.[^.]+)*$`}
+	tablesSchema.AdditionalProperties = &jsonschema.Schema{
+		AnyOf: []*jsonschema.Schema{
+			tablesSchema.AdditionalProperties,
+			{Type: "null"}, // an empty entry: a table without settings
 		},
 	}
-}
-
-// jsonTableOptionsSchema describes the options of one table in json_options.
-// It mirrors the options that local.ParseJSONOptions accepts.
-func jsonTableOptionsSchema() *jsonschema.Schema {
-	properties := jsonschema.NewProperties()
-	properties.Set("primary_key_field", &jsonschema.Schema{
-		Type: "string",
-		Description: "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. " +
-			"Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder " +
-			"krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n" +
-			"- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n" +
-			"- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. " +
-			"Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\n" +
-			"Kolomnaam in de tabellen eronder: `<tabel>_<veld>`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\n" +
-			"Heeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record " +
-			"erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.",
-		Examples: []any{"id", "step_nr"},
-	})
-
-	return &jsonschema.Schema{
-		Type:                 "object",
-		Properties:           properties,
-		AdditionalProperties: jsonschema.FalseSchema,
-		Description: "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; " +
-			"lijsten erin blijven dan JSON-tekst.",
-	}
+	return nil
 }
 
 // sourceTypeRules returns one if/then rule per source type: its required fields, and

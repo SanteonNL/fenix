@@ -1,9 +1,19 @@
+// Package luscii is the source type `api` with `application: luscii`: it fetches the tables
+// in a source's `tables` block from the Luscii REST API.
+//
+// The user only says which application it is and which data to fetch. What Fenix knows
+// about the Luscii API is built in here: the address (DefaultBaseURL), logging in with the
+// API key as a Bearer token, and paging through the results (models/luscii/client). Every
+// run loads every table in full; incremental loading will be redesigned separately.
+//
+// For now Luscii is the only application of type api. A next application gets its own
+// built-in settings, and the constructor chooses by `application`.
 package luscii
 
 import (
 	"context"
 	"fmt"
-	"time"
+	"strings"
 
 	lusciiclient "github.com/SanteonNL/fenix/models/luscii/client"
 	"github.com/SanteonNL/fenix/source"
@@ -12,35 +22,20 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// EndpointConfig configures one Luscii API endpoint.
-// The primary key of the endpoint's table is set via json_options.<table>.primary_key_field.
-type EndpointConfig struct {
-	Path       string // URL path, e.g. /v1/patients
-	Table      string // target staging table name
-	SinceParam string // query param for incremental start date
-	EndParam   string // query param for end date
-}
+// DefaultBaseURL is the address of the Luscii API, used when the config gives no base_url.
+const DefaultBaseURL = "https://vitalsapi.luscii.com"
 
-type endpointConfig struct {
-	path       string
-	table      string
-	sinceParam string
-	endParam   string
-}
+// knownApplications are the values of `application` that type api supports.
+var knownApplications = []string{"luscii"}
 
 // Source loads Luscii API data into the staging database via the shared Loader.
-// JSON flattening and child-table splitting are configured via json_options,
-// keyed by table name (e.g. "luscii_patients").
 type Source struct {
-	name          string
-	baseURL       string
-	apiKey        string
-	endpoints     []endpointConfig
-	watermarkPath string
-	watermark     map[string]string
-	jsonOptions   map[string]local.JSONFileConfig
-	fileWriter    source.FileWriter
-	log           zerolog.Logger
+	name       string
+	baseURL    string
+	apiKey     string
+	tables     []local.TopTable
+	fileWriter source.FileWriter
+	log        zerolog.Logger
 }
 
 // SetFileWriter configures file-based staging output alongside the database.
@@ -48,149 +43,67 @@ func (s *Source) SetFileWriter(w source.FileWriter) {
 	s.fileWriter = w
 }
 
-// New creates a Luscii source for direct (non-YAML) instantiation.
-// jsonOptions (keyed by table name) may be nil; without a primary key per table,
-// every run is a full load.
-func New(name, baseURL, apiKey, watermarkPath string, endpoints []EndpointConfig, jsonOptions map[string]local.JSONFileConfig, log zerolog.Logger) source.Source {
-	eps := make([]endpointConfig, len(endpoints))
-	for i, e := range endpoints {
-		eps[i] = endpointConfig{path: e.Path, table: e.Table, sinceParam: e.SinceParam, endParam: e.EndParam}
+// New creates a Luscii source. Build tables with local.BuildTables(specs, local.FromEndpoint).
+func New(name, baseURL, apiKey string, tables []local.TopTable, log zerolog.Logger) *Source {
+	if baseURL == "" {
+		baseURL = DefaultBaseURL
 	}
-	jsonOpts := jsonOptions
-	if jsonOpts == nil {
-		jsonOpts = map[string]local.JSONFileConfig{}
-	}
-	return &Source{
-		name:          name,
-		baseURL:       baseURL,
-		apiKey:        apiKey,
-		endpoints:     eps,
-		watermarkPath: watermarkPath,
-		watermark:     source.ReadWatermark(watermarkPath, log),
-		jsonOptions:   jsonOpts,
-		log:           log,
-	}
+	return &Source{name: name, baseURL: baseURL, apiKey: apiKey, tables: tables, log: log}
 }
 
-func (s *Source) Load(ctx context.Context, db *sqlx.DB) error {
-	cli := lusciiclient.New(s.baseURL, s.apiKey)
+// Load fetches every table from its endpoint, loads it in full and ends with an overview per
+// table. A table that fails is logged; the other tables still load.
+func (s *Source) Load(_ context.Context, db *sqlx.DB) error {
+	client := lusciiclient.New(s.baseURL, s.apiKey)
 	loader := local.NewLoader(s.name, s.fileWriter, s.log)
 
-	for _, ep := range s.endpoints {
-		cfg := s.jsonOptions[ep.table]
-
-		since := ""
-		if ep.sinceParam != "" {
-			since = s.watermark[ep.table]
-		}
-
-		params := lusciiclient.FetchParams{
-			SinceParam: ep.sinceParam,
-			EndParam:   ep.endParam,
-			Since:      since,
-		}
-
-		incremental := since != "" && cfg.PrimaryKeyField != ""
-		s.log.Info().Str("source", s.name).Str("type", "luscii").Str("table", ep.table).
-			Str("since", since).Str("primary_key_field", cfg.PrimaryKeyField).Bool("incremental", incremental).
-			Msg("source: loading")
-
-		records, err := cli.FetchAll(ep.path, params)
-		if err != nil {
-			s.log.Error().Err(err).Str("path", ep.path).Msg("luscii: fetch failed")
-			continue
-		}
-		if len(records) == 0 {
-			s.log.Info().Str("table", ep.table).Msg("luscii: no records returned")
-			continue
-		}
-
-		if err := loader.Load(db, ep.table, records, cfg, incremental); err != nil {
-			s.log.Error().Err(err).Str("table", ep.table).Msg("luscii: load failed")
-		}
-	}
-
-	if s.watermarkPath != "" {
-		now := time.Now().UTC().Format(time.RFC3339)
-		updated := make(map[string]string, len(s.watermark))
-		for k, v := range s.watermark {
-			updated[k] = v
-		}
-		for _, ep := range s.endpoints {
-			if ep.sinceParam != "" {
-				updated[ep.table] = now
+	outcomes := make([]local.TableOutcome, 0, len(s.tables))
+	for _, table := range s.tables {
+		outcome := local.TableOutcome{Table: table.Name}
+		s.log.Info().Str("source", s.name).Str("endpoint", table.Endpoint).Str("table", table.Name).Msg("luscii: fetching")
+		records, err := client.FetchAll(table.Endpoint, lusciiclient.FetchParams{})
+		switch {
+		case err != nil:
+			s.log.Error().Err(err).Str("source", s.name).Str("endpoint", table.Endpoint).Msg("luscii: fetch failed")
+			outcome.Status = "fetch from " + table.Endpoint + " failed, see the error above"
+		case len(records) == 0:
+			s.log.Warn().Str("source", s.name).Str("endpoint", table.Endpoint).Str("table", table.Name).Msg("luscii: no records returned, table not loaded")
+			outcome.Status = "not loaded, " + table.Endpoint + " returned no records"
+		default:
+			if loadErr := loader.Load(db, table.Name, records, table.Config, false); loadErr != nil {
+				s.log.Error().Err(loadErr).Str("source", s.name).Str("table", table.Name).Msg("luscii: load failed")
+				outcome.Status = "failed, see the error above"
+			} else {
+				outcome.Status = fmt.Sprintf("loaded, %d rows", len(records))
 			}
 		}
-		s.log.Info().Str("path", s.watermarkPath).Msg("luscii: saving watermark")
-		if err := source.WriteWatermark(s.watermarkPath, updated); err != nil {
-			s.log.Error().Err(err).Str("path", s.watermarkPath).Msg("luscii: failed to save watermark")
-		}
-	} else {
-		s.log.Warn().Msg("luscii: no watermark_path configured — incremental loading disabled")
+		outcomes = append(outcomes, outcome)
 	}
-
+	local.LogRunSummary(s.log, s.name, outcomes)
 	return nil
 }
 
-func parseEndpoints(cfg map[string]interface{}) []endpointConfig {
-	raw, _ := cfg["endpoints"].([]interface{})
-	result := make([]endpointConfig, 0, len(raw))
-	for _, item := range raw {
-		m, ok := item.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		result = append(result, endpointConfig{
-			path:       strVal(m, "path"),
-			table:      strVal(m, "table"),
-			sinceParam: strVal(m, "since_param"),
-			endParam:   strVal(m, "end_param"),
-		})
+// constructor builds a source of type api from the registry config.
+func constructor(name string, config map[string]any, log zerolog.Logger) (source.Source, error) {
+	application, _ := config["application"].(string)
+	if application != "luscii" {
+		return nil, fmt.Errorf("api source %q: unknown application %q; known applications: %s",
+			name, application, strings.Join(knownApplications, ", "))
 	}
-	return result
-}
-
-func strVal(m map[string]interface{}, key string) string {
-	v, _ := m[key].(string)
-	return v
-}
-
-func constructor(name string, cfg map[string]interface{}, log zerolog.Logger) (source.Source, error) {
-	baseURL, _ := cfg["base_url"].(string)
-	apiKey, _ := cfg["api_key"].(string)
-	if baseURL == "" {
-		return nil, fmt.Errorf("luscii source %q: missing 'base_url'", name)
-	}
+	apiKey, _ := config["api_key"].(string)
 	if apiKey == "" {
-		return nil, fmt.Errorf("luscii source %q: missing 'api_key'", name)
+		return nil, fmt.Errorf("api source %q: missing 'api_key'", name)
 	}
-	endpoints := parseEndpoints(cfg)
-	if len(endpoints) == 0 {
-		return nil, fmt.Errorf("luscii source %q: no endpoints configured", name)
-	}
-	watermarkPath, _ := cfg["watermark_path"].(string)
-	jsonOptions, err := local.ParseJSONOptions(cfg)
+	baseURL, _ := config["base_url"].(string)
+
+	specs, _ := config["tables"].([]source.TableSpec)
+	tables, err := local.BuildTables(specs, local.FromEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("luscii source %q: %w", name, err)
+		return nil, fmt.Errorf("api source %q: %w", name, err)
 	}
-	for table, jcfg := range jsonOptions {
-		log.Info().Str("source", name).Str("table", table).Str("primary_key_field", jcfg.PrimaryKeyField).Int("children", len(jcfg.Children)).Msg("luscii: json_options parsed")
-	}
-	if len(jsonOptions) == 0 {
-		log.Warn().Str("source", name).Msg("luscii: no json_options found — incremental loading requires primary_key_field in json_options")
-	}
-	return &Source{
-		name:          name,
-		baseURL:       baseURL,
-		apiKey:        apiKey,
-		endpoints:     endpoints,
-		watermarkPath: watermarkPath,
-		watermark:     source.ReadWatermark(watermarkPath, log),
-		jsonOptions:   jsonOptions,
-		log:           log,
-	}, nil
+	return New(name, baseURL, apiKey, tables, log), nil
 }
 
 func init() {
-	source.Register("luscii", constructor)
+	source.Register("api", constructor)
 }

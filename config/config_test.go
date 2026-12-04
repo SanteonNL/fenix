@@ -22,7 +22,7 @@ func TestDecodeStrictAcceptsExampleConfig(t *testing.T) {
 }
 
 func TestDecodeStrictRejectsUnknownField(t *testing.T) {
-	content := []byte("sources:\n  pja:\n    type: local\n    dirr: data/pja\n")
+	content := []byte("sources:\n  pja:\n    type: local_files\n    dirr: data/pja\n")
 	var configuration Config
 	err := decodeStrict(content, &configuration)
 	if err == nil || !strings.Contains(err.Error(), "dirr") {

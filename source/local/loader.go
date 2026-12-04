@@ -13,7 +13,7 @@ import (
 
 // Loader flattens JSON records and writes them to the staging database.
 // Supports full (table recreated each run) and incremental (upsert by PrimaryKeyField) modes.
-// Lists named in JSONFileConfig.Children become separate list tables, processed recursively.
+// Lists named in TableConfig.ListTables become separate list tables, processed recursively.
 //
 // Every list table gets the key columns of all tables above it. A step in a journey is
 // identified by journey id plus step number, so step 1 may occur in every journey, and a
@@ -22,12 +22,15 @@ type Loader struct {
 	name       string
 	fileWriter source.FileWriter
 	log        zerolog.Logger
+	// skipsJSONFile: write no JSON file next to the CSV (staging.files). Set for a CSV source,
+	// which goes 1-to-1 into staging; a JSON copy of its rows adds nothing.
+	skipsJSONFile bool
 }
 
 // listTable collects the rows of one list table (such as pja_journeys_steps) while the
 // records of the table above it are split.
 type listTable struct {
-	config JSONFileConfig
+	config TableConfig
 	rows   []map[string]any
 }
 
@@ -47,8 +50,8 @@ func NewLoader(name string, fileWriter source.FileWriter, log zerolog.Logger) *L
 // Load writes records into db using tableConfig to control flattening.
 // incremental=true requires tableConfig.PrimaryKeyField; rows are upserted and the table is
 // kept across runs. incremental=false drops and recreates the table on every run.
-// Lists in tableConfig.Children become list tables named <table>_<field>, processed recursively.
-func (l *Loader) Load(db *sqlx.DB, table string, records []map[string]any, tableConfig JSONFileConfig, incremental bool) error {
+// Lists in tableConfig.ListTables become list tables named <table>_<field>, processed recursively.
+func (l *Loader) Load(db *sqlx.DB, table string, records []map[string]any, tableConfig TableConfig, incremental bool) error {
 	return l.load(db, table, records, tableConfig, incremental, nil, nil)
 }
 
@@ -59,7 +62,7 @@ func (l *Loader) load(
 	db *sqlx.DB,
 	table string,
 	records []map[string]any,
-	tableConfig JSONFileConfig,
+	tableConfig TableConfig,
 	incremental bool,
 	linkColumns []string,
 	replaced *replacedRecords,
@@ -142,7 +145,7 @@ func recordKeys(records []map[string]any, primaryKeyField string) []string {
 // An empty or null list gives no column: its items, if any, belong in the list table.
 // It also returns the list fields that held something other than a list of objects; those
 // stay in this table as JSON text, because the config or the source data is not as expected.
-func splitRecords(table string, records []map[string]any, tableConfig JSONFileConfig, linkColumns []string) ([]map[string]any, map[string]*listTable, []string) {
+func splitRecords(table string, records []map[string]any, tableConfig TableConfig, linkColumns []string) ([]map[string]any, map[string]*listTable, []string) {
 	flatRecords := make([]map[string]any, 0, len(records))
 	listTables := map[string]*listTable{}
 	ownLinkColumn := linkColumnName(table, tableConfig.PrimaryKeyField)
@@ -152,7 +155,7 @@ func splitRecords(table string, records []map[string]any, tableConfig JSONFileCo
 		flat := make(map[string]any)
 		var linkValues map[string]any // computed once per record, only when it has lists
 		for field, value := range record {
-			listConfig, isListTable := tableConfig.Children[field]
+			listConfig, isListTable := tableConfig.ListTables[field]
 			items, isObjectArray := asObjectArray(value)
 			switch {
 			case isListTable && isObjectArray:
@@ -193,8 +196,8 @@ func isEmptyList(value any) bool {
 
 // addEmptyListTables adds the configured list tables that no record had items for, so that
 // a full load still creates them (empty) and removes the rows of an earlier run.
-func addEmptyListTables(table string, listTables map[string]*listTable, tableConfig JSONFileConfig) {
-	for field, listConfig := range tableConfig.Children {
+func addEmptyListTables(table string, listTables map[string]*listTable, tableConfig TableConfig) {
+	for field, listConfig := range tableConfig.ListTables {
 		listTableFor(listTables, table+"_"+field, listConfig)
 	}
 }
@@ -235,7 +238,7 @@ func recordLinkValues(record map[string]any, linkColumns []string, ownLinkColumn
 }
 
 // listTableFor returns the list table with the given name, creating it on first use.
-func listTableFor(listTables map[string]*listTable, name string, listConfig *JSONFileConfig) *listTable {
+func listTableFor(listTables map[string]*listTable, name string, listConfig *TableConfig) *listTable {
 	if list, exists := listTables[name]; exists {
 		return list
 	}
@@ -317,13 +320,13 @@ func (l *Loader) insertRows(db *sqlx.DB, table string, columns []string, rows []
 }
 
 // writeFiles writes the optional file output. A top-level table gets a flat CSV and the
-// hierarchical JSON, which includes its lists. A list table gets a flat CSV on a full load
+// hierarchical JSON, which includes its lists; from a CSV source only the CSV. A list table gets a flat CSV on a full load
 // and nothing below an incremental load, where the hierarchical JSON covers it.
 func (l *Loader) writeFiles(
 	table string,
 	columns []string,
 	records, flatRecords []map[string]any,
-	tableConfig JSONFileConfig,
+	tableConfig TableConfig,
 	incremental, isTopLevel, isBelowIncremental bool,
 ) {
 	if l.fileWriter == nil || len(flatRecords) == 0 || isBelowIncremental {
@@ -337,10 +340,13 @@ func (l *Loader) writeFiles(
 	}
 
 	var csvErr, jsonErr error
-	if incremental {
+	switch {
+	case incremental:
 		csvErr = l.fileWriter.WriteTableAppend(table, columns, flatRecords)
 		jsonErr = l.fileWriter.UpsertJSON(table, tableConfig.PrimaryKeyField, records)
-	} else {
+	case l.skipsJSONFile:
+		csvErr = l.fileWriter.WriteTableFull(table, columns, flatRecords)
+	default:
 		csvErr = l.fileWriter.WriteTableFull(table, columns, flatRecords)
 		jsonErr = l.fileWriter.WriteJSONFull(table, records)
 	}
@@ -357,9 +363,9 @@ func (l *Loader) writeFiles(
 // missing key links list rows to nothing, and a duplicate key makes the insert of that row
 // fail. For a list table the key columns include the keys of the tables above it, so step 1
 // may occur in every journey, but only once per journey.
-func checkPrimaryKeys(table string, records []map[string]any, tableConfig JSONFileConfig, linkColumns, keyColumns []string) error {
+func checkPrimaryKeys(table string, records []map[string]any, tableConfig TableConfig, linkColumns, keyColumns []string) error {
 	if len(keyColumns) == 0 {
-		if len(tableConfig.Children) > 0 {
+		if len(tableConfig.ListTables) > 0 {
 			return fmt.Errorf("table %s: list tables are set but primary_key_field is missing", table)
 		}
 		return nil
@@ -443,7 +449,7 @@ func primaryKeyText(value any) (string, bool) {
 
 // validateConfig checks that configured list fields appear in at least one record.
 // Mismatches are logged as warnings so users catch typos without a hard failure.
-func (l *Loader) validateConfig(table string, records []map[string]interface{}, cfg JSONFileConfig) {
+func (l *Loader) validateConfig(table string, records []map[string]any, cfg TableConfig) {
 	if len(records) == 0 {
 		return
 	}
@@ -460,7 +466,7 @@ func (l *Loader) validateConfig(table string, records []map[string]interface{}, 
 		}
 	}
 
-	for field := range cfg.Children {
+	for field := range cfg.ListTables {
 		if !present[field] {
 			l.log.Warn().Str("table", table).Str("list_field", field).
 				Msg("loader: list field not found in records — check config spelling")
@@ -534,9 +540,9 @@ func loaderUpsert(db *sqlx.DB, table string, cols []string, keyColumns []string,
 	return loaderWrite(db, table, cols, rec)
 }
 
-func loaderWrite(db *sqlx.DB, table string, cols []string, rec map[string]interface{}) error {
+func loaderWrite(db *sqlx.DB, table string, cols []string, rec map[string]any) error {
 	placeholders := make([]string, len(cols))
-	vals := make([]interface{}, len(cols))
+	vals := make([]any, len(cols))
 	quotedCols := make([]string, len(cols))
 	for i, c := range cols {
 		placeholders[i] = "?"

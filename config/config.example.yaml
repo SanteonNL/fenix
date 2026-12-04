@@ -32,35 +32,59 @@ sources:
     connection_string: "server=127.0.0.1;port=1433;user id=${HIX_USER};password=${HIX_PASSWORD};database=hix;encrypt=false;TrustServerCertificate=true"
 
   luscii:
-    type: luscii
-    base_url: https://vitalsapi.luscii.com
+    type: api
+    application: luscii                 # Fenix knows how the Luscii API works
     api_key: ${LUSCII_API_KEY}
-    endpoints:
-      - path: /v1/patients
-        table: luscii_patients
-        since_param: startDate
-        end_param: endDate
-    json_options:
-      luscii_patients:
-        primary_key_field: id
+    tables:
+      luscii_patients:                  # table luscii_patients
+        endpoint: /v1/patients
+        primary_key: id
+      luscii_alerts:                    # table luscii_alerts
+        endpoint: /v1/alerts
+        primary_key: id
+      luscii_alerts.careActions:        # list in every alert -> table luscii_alerts_careActions
+        primary_key: uuid               # unique within one alert
 
   sim:
-    type: local
+    type: local_files
     dir: "test/data/sim"
-    delimiter: ";"
-    json_options:
-      journeys:                           # journeys.json -> sim_journeys
-        primary_key_field: id
-      journeys.responsible_user_groups:   # list in every journey -> sim_journeys_responsible_user_groups
-      journeys.steps:                     # list in every journey -> sim_journeys_steps
-        primary_key_field: step_nr        # unique within one journey
-      journeys.steps.completions:         # list in every step -> sim_journeys_steps_completions
+    tables:                             # only these files are loaded
+      sim_patient:
+        file: patient.csv
+        delimiter: ";"
+      sim_contact:
+        file: Contact.csv
+        delimiter: ";"
+      sim_contactdeelnemer:
+        file: ContactDeelnemer.csv
+        delimiter: ";"
+      sim_zorgverlenerrol:
+        file: ZorgverlenerRol.csv
+        delimiter: ";"
+      sim_algemenemeting:
+        file: AlgemeneMeting.csv
+        delimiter: ";"
+
+  # A source with JSON files whose lists become tables of their own:
+  # pja:
+  #   type: local_files
+  #   dir: "data/pja"
+  #   tables:
+  #     pja_journeys:                   # journeys.json -> table pja_journeys
+  #       file: journeys.json
+  #       primary_key: id
+  #     pja_journeys.steps:             # list in every journey -> table pja_journeys_steps
+  #       primary_key: step_nr          # unique within one journey
+  #     pja_journeys.steps.completions: # list in every step -> table pja_journeys_steps_completions
 
   zbj-test:
-    type: sftp
+    type: sftp_files
     host: "${ZBJ_SFTP_HOST}"       # e.g. <storage-account>.blob.core.windows.net
     port: 22
     username: "${ZBJ_SFTP_USER}"   # Azure format: <storage-account>.<container>.<local-user>
-    key_file: "C:\\Users\\t.hetterscheid\\.ssh\\zbj-test-svc-id_rsa"
+    key_file: "C:\\Users\\<user>\\.ssh\\zbj-test-svc-id_rsa"
     remote_dir: "/"
-    delimiter: ";"
+    tables:
+      zbj_patient:                 # [INVULLEN] the files on the server
+        file: patient.csv
+        delimiter: ";"

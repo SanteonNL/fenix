@@ -73,7 +73,9 @@ De feedbackpunten verwijzen naar [fenix_feedback.md](fenix_feedback.md).
 
 ## Lijsttabellen: vlakke `json_options` en een sleutel uit meerdere kolommen
 
-ADR: [2026-12-01-json-options-lijsttabellen](adr/2026-12-01-json-options-lijsttabellen.md). Ticket: Azure DevOps 51105.
+ADR: [2026-12-03-bronconfig-tables](adr/2026-12-03-bronconfig-tables.md). Ticket: Azure DevOps 51105.
+
+> **Let op:** de configvorm in deze sectie (vlakke `json_options`) is later op deze branch vervangen door één blok `tables`; zie "Bronconfig: één blok `tables`" hieronder. De sleutel uit meerdere kolommen en de tabellen hieronder gelden nog steeds.
 
 ### Het probleem
 
@@ -226,11 +228,133 @@ alerts.careActions:     # luscii_alerts_careActions
 
 **Getest:** `go vet ./source/... ./config/`, `go test ./...`.
 
+## Bronconfig: één blok `tables`
+
+ADR: [2026-12-03-bronconfig-tables](adr/2026-12-03-bronconfig-tables.md). Moet in de PR-samenvatting: het is een breuk in de config.
+
+### Het probleem
+
+`json_options` was niet te begrijpen, ook niet voor iemand met een jaar ervaring met Fenix:
+
+- Het woord zegt niet wat het doet: een sleutel instellen en tabellen maken van lijsten. En "json" klopte niet: bij een CSV-bestand negeerde Fenix de opties, dus `treatments.csv` kreeg nooit een sleutel.
+- Waar een tabel vandaan kwam, stond ergens anders. Bij `local` maakte elk bestand in de map een tabel, ook zonder regel in de config: een vergeten `export_oud.json` kwam ongemerkt in staging. Bij `luscii` maakte het endpoint een tabel en typte je de naam nog eens onder `json_options`; een typefout (`alert` in plaats van `alerts`) of een hoofdletter (`Alerts`) werd stil genegeerd.
+- `type: luscii` noemt een applicatie, geen soort bron, en de gebruiker moest technische details invullen (`base_url`, `since_param`).
+
+### De oplossing
+
+**Vóór:**
+
+```yaml
+luscii:
+  type: luscii
+  base_url: https://vitalsapi.luscii.com
+  api_key: ${LUSCII_API_KEY}
+  endpoints:
+    - path: /v1/alerts
+      table: luscii_alerts
+      since_param: startDate
+  json_options:
+    luscii_alerts:
+      primary_key_field: id
+    luscii_alerts.careActions:
+      primary_key_field: uuid
+
+pja:
+  type: local
+  dir: data/pja
+  delimiter: ";"
+  json_options:
+    journeys:                 # journeys.json; elk ander bestand in de map wordt ook een tabel
+      primary_key_field: id
+    journeys.steps:
+      primary_key_field: step_nr
+```
+
+**Na:**
+
+```yaml
+luscii:
+  type: api
+  application: luscii         # Fenix kent het adres, het inloggen en de pagina's
+  api_key: ${LUSCII_API_KEY}
+  tables:
+    luscii_alerts:
+      endpoint: /v1/alerts
+      primary_key: id
+    luscii_alerts.careActions:  # lijst in elke alert, uit hetzelfde endpoint
+      primary_key: uuid
+
+pja:
+  type: local_files
+  dir: data/pja
+  tables:                     # alleen deze bestanden worden geladen
+    pja_journeys:
+      file: journeys.json
+      primary_key: id
+    pja_journeys.steps:
+      primary_key: step_nr
+    pja_treatments:
+      file: treatments.csv
+      delimiter: ";"
+      primary_key: id         # werkt nu ook bij CSV
+```
+
+**Wat er verandert voor de gebruiker:**
+
+- Elke regel in `tables` is één tabel, met de naam die in de database komt. Fenix zet er niets meer voor.
+- Een naam zonder punt heeft een `file` (bij `local_files` en `sftp_files`) of een `endpoint` (bij `api`). Een naam met een punt is een lijst in de tabel vóór de punt, met data uit dezelfde bron.
+- Alleen wat in `tables` staat, wordt geladen. Een ander bestand in de map: de log meldt `file is not in tables and is not loaded`. Een genoemd bestand dat ontbreekt, is geen fout maar `file not delivered, table not loaded`: een aanlevering kan een deel van de bestanden bevatten.
+- Elke bron eindigt met één overzichtsregel per run, bijvoorbeeld `overview: sim_contact: loaded, 2 rows; sim_patient: not delivered (patient.csv)`. Bij een API: `not loaded, /v1/alerts returned no records` of `fetch from /v1/alerts failed`. Alleen tabel- en bestandsnamen, geen waarden uit de data.
+- Let op bij een staging-database op schijf: een tabel waarvan het bestand niet is aangeleverd, blijft staan met de data van de vorige run. Of dat goed is (aanvullen) of niet (vervangen), hangt aan het ontwerp van incrementeel laden; zie de todo.
+- Het formaat volgt uit de extensie: `.csv` of `.json`, anders een fout bij het opstarten. `delimiter` staat bij het CSV-bestand en is daar verplicht, zonder standaardwaarde: bij ons is het bijna altijd `;`, en een verkeerde standaard (`,`) zou elke regel stil als één kolom laden.
+- De hovertekst bij `tables` waarschuwt dat de queries de tabelnamen gebruiken: verander een naam alleen als je de queries ook aanpast.
+- `primary_key` werkt voor elk bestand, ook CSV.
+- Types: `local_files`, `sftp_files`, `api` (met `application: luscii`), `sqldb`. Bij `api` is `base_url` optioneel; Fenix kent het adres van Luscii.
+- Geen incrementeel laden meer: `since_param` en `end_param` vervallen, elke bron laadt volledig. **Waarom (moet in de PR-samenvatting):** incrementeel laden was incompleet (zie "Niet opgelost" en de open punten hierboven: oude rijen bij een lege lijst, verouderde CSV's, gehashte sleutels) en verdient eigen, volledige aandacht. Het wordt vanaf het begin opnieuw opgebouwd, aan de hand van een bestaande standaard die bij onze situatie past.
+
+**Controles bij het opstarten**, elk met een melding die zegt wat je moet veranderen:
+
+- Een oude config: per veld de nieuwe vorm, bijvoorbeeld `sources.luscii: type luscii is now type api with application: luscii` en `sources.pja.tables.pja_journeys: primary_key_field is now primary_key`.
+- Een tabel zonder `file` of `endpoint`, of met de verkeerde van de twee voor het type.
+- Een bestand of endpoint dat twee tabellen vult (`file journeys.json already fills table pja_journeys; one file fills one table`).
+- Een lijsttabel met een eigen `file`, zonder tabel vóór de punt, of waarvan die tabel geen `primary_key` heeft.
+- Een lijst bij een CSV-bestand (`a CSV file has no lists`).
+- Een tabelnaam die twee keer voorkomt, ook over bronnen heen, ook als alleen hoofdletters verschillen of als `pja_journeys.steps` en `pja_journeys_steps` dezelfde tabel worden.
+
+**Hovertekst:** bij `type`, `application`, `tables` en elk veld van een tabel, met voorbeelden. Ook wat géén eigen tabel nodig heeft: een genest object (`"sender": {"id": 7}`) wordt vanzelf kolommen (`sender_id`); een lijst die niet in `tables` staat en tekst met JSON erin blijven tekst.
+
+### Wijzigingen
+
+| Wat | Waar |
+|---|---|
+| Config-structs: `tables` met `TableConfig` (`file`, `endpoint`, `delimiter`, `primary_key`); `json_options`, `endpoints`, `delimiter` op bronniveau en `EndpointConfig` weg; nieuwe types en `application` | `config/config.go` |
+| Hints voor een oude config, unieke tabelnamen over alle bronnen | `config/validate_sources.go` |
+| Tabellen opbouwen en controleren (vervangt `ParseJSONOptions`) | `source/local/tables.go` (`BuildTables`) |
+| `local_files`: alleen genoemde bestanden, CSV via dezelfde loader als JSON | `source/local/source.go` |
+| `sftp_files`: alleen genoemde bestanden downloaden | `source/sftp/source.go` |
+| `api` met Luscii als ingebouwde applicatie; geen watermark meer | `source/luscii/source.go` |
+| `JSONFileConfig` heet `TableConfig`, `Children` heet `ListTables` (alleen wat herschreven werd; de rest van de loader-namen volgt op de architectuurbranch) | `source/local` |
+| Schema, voorbeeldconfig | `tools/genschema`, `fenix-config.schema.json`, `config/config.example.yaml` |
+
+De fix van eerder vandaag (json_options vinden bij een endpoint met hoofdletters, en een fout bij een json_options-regel zonder endpoint) is hiermee vervallen: de tabelnaam staat nog maar op één plek.
+
+**Gedrag veranderd, ook zonder configwijziging:**
+
+- Een CSV-tabel heeft zijn kolommen nu op alfabetische volgorde (zoals JSON), niet in de volgorde van het bestand.
+- Met `staging.files` krijgt een CSV-bron, net als voorheen, alleen een CSV-bestand en geen JSON-bestand: een CSV gaat 1-op-1 naar staging, een JSON-kopie voegt niets toe (test `TestCSVSourceWritesNoJSONFile`).
+- Luscii laadt niet meer incrementeel. De code voor incrementeel laden in de loader (zie de sectie hierboven) blijft staan, maar geen bron gebruikt hem nog.
+- De bestaande `config/config.yaml` werkt niet meer en moet naar de nieuwe vorm (de melding bij het opstarten zegt per veld wat er moet veranderen).
+- In de voorbeeldconfig: het persoonlijke pad bij `key_file` vervangen door `<user>`; `sim` noemt nu de vijf CSV-bestanden in `test/data/sim` (eerder stond er een `journeys`-voorbeeld voor een bestand dat daar niet is).
+
+**Tests:** `source/local/tables_test.go` (tabellen opbouwen, alle controles met hun melding, alleen genoemde bestanden laden, CSV met sleutel, ontbrekend bestand), `source/luscii/source_test.go` (ingebouwd adres, onbekende applicatie, bestand bij een api-bron), `config/validate_sources_test.go` (hints voor een oude config, dubbele tabelnaam over bronnen, voorbeeldconfig klopt).
+
+**Getest:** `go vet ./source/... ./config/`, `go test ./...`, `make schema`.
+
+**Niet getest:** `sftp_files` tegen een echte server; Luscii tegen de echte API; hoe lang een volledige Luscii-run duurt.
+
 ## Open punten en bevindingen
 
-- **Luscii `json_options`:** de sleutel is daar de `table` van het endpoint, bij `local`/`sftp` de bestandsnaam. Advies: zet `primary_key_field` en `children` in het endpoint zelf, zodat er geen sleutel meer gekoppeld hoeft te worden. Hoort bij punt 9.
 - **Lijst zonder items bij incrementeel laden (niet op deze branch):** stuurt Luscii alert a1 opnieuw zonder care actions, dan blijven de oude care actions van a1 staan; oude rijen worden alleen verwijderd in lijsttabellen die in deze run rijen krijgen. Bestond al. Besloten om incrementeel laden als apart onderwerp aan te pakken.
 - **Opmaak:** `source/local/source.go` en `source/sqldb/source.go` waren op `main` al niet `gofmt`-schoon (dubbele lege regel); niet aangepast.
-- **Bug luscii:** sleutels in `json_options` worden naar kleine letters omgezet, `endpoint.table` niet. Bij een tabelnaam met hoofdletters worden de instellingen stil genegeerd.
 - **Velden voor later:** `fhir.profile`, `output.type: datalake` en `output.datalake` doen nog niets; bewust behouden, in de beschrijving gemarkeerd als "nog niet in gebruik".
 - **Opruimen (andere PR):** `fenix/.claude/settings.json` bevat persoonlijke paden van een collega.

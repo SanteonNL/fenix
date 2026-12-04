@@ -1,4 +1,4 @@
-// Tests for json_options parsing and for primary-key handling in the Loader: linking list
+// Tests for primary-key handling in the Loader: linking list
 // tables to the tables above them, keys that are unique only within their parent (step 1 in
 // every journey), and refusing to load tables with missing or duplicate keys.
 //
@@ -8,121 +8,14 @@ package local
 
 import (
 	"bytes"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/rs/zerolog"
-	"gopkg.in/yaml.v3"
 	_ "modernc.org/sqlite"
 )
-
-func TestParseJSONOptionsRejectsOldOptionNames(t *testing.T) {
-	testCases := map[string]struct {
-		options      map[string]any
-		expectedHint string
-	}{
-		"id_field": {
-			options:      map[string]any{"id_field": "id"},
-			expectedHint: "renamed to primary_key_field",
-		},
-		"children": {
-			options:      map[string]any{"primary_key_field": "id", "children": map[string]any{"steps": nil}},
-			expectedHint: "list each table as its own entry, for example journeys.steps",
-		},
-	}
-	for name, testCase := range testCases {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseJSONOptions(map[string]any{"json_options": map[string]any{"journeys": testCase.options}})
-			if err == nil || !strings.Contains(err.Error(), testCase.expectedHint) {
-				t.Fatalf("want hint %q, got %v", testCase.expectedHint, err)
-			}
-		})
-	}
-}
-
-func TestParseJSONOptionsRequiresListedParentWithPrimaryKey(t *testing.T) {
-	testCases := map[string]struct {
-		jsonOptions   map[string]any
-		expectedError string
-	}{
-		"parent not listed": {
-			jsonOptions:   map[string]any{"journeys.steps": nil},
-			expectedError: "json_options.journeys.steps: also list journeys, with a primary_key_field",
-		},
-		"parent without primary key": {
-			jsonOptions: map[string]any{
-				"journeys":                   map[string]any{"primary_key_field": "id"},
-				"journeys.steps":             nil,
-				"journeys.steps.completions": nil,
-			},
-			expectedError: "json_options.journeys.steps.completions: journeys.steps needs a primary_key_field",
-		},
-		"empty step in path": {
-			jsonOptions:   map[string]any{"journeys..steps": nil},
-			expectedError: "empty step in table path",
-		},
-		"file listed twice": {
-			jsonOptions:   map[string]any{"journeys": nil, "Journeys": nil},
-			expectedError: "listed twice",
-		},
-	}
-	for name, testCase := range testCases {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseJSONOptions(map[string]any{"json_options": testCase.jsonOptions})
-			if err == nil || !strings.Contains(err.Error(), testCase.expectedError) {
-				t.Fatalf("want error containing %q, got %v", testCase.expectedError, err)
-			}
-		})
-	}
-}
-
-func TestParseJSONOptionsBuildsTablesFromPaths(t *testing.T) {
-	config := map[string]any{"json_options": map[string]any{
-		"Journeys":                    map[string]any{"primary_key_field": "id"},
-		"Journeys.steps":              map[string]any{"primary_key_field": "step_nr"},
-		"Journeys.steps.completions":  nil,
-		"Journeys.attributes":         map[string]any{"primary_key_field": "code"},
-		"Journeys.attributes.options": map[string]any{},
-	}}
-	optionsByFile, err := ParseJSONOptions(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	journeys := optionsByFile["journeys"] // file names are matched in lowercase
-	steps := journeys.Children["steps"]
-	attributes := journeys.Children["attributes"]
-	if journeys.PrimaryKeyField != "id" || steps == nil || attributes == nil {
-		t.Fatalf("journeys: unexpected options %+v", journeys)
-	}
-	if steps.PrimaryKeyField != "step_nr" || steps.Children["completions"] == nil {
-		t.Errorf("journeys.steps: unexpected options %+v", steps)
-	}
-	if attributes.PrimaryKeyField != "code" || attributes.Children["options"] == nil {
-		t.Errorf("journeys.attributes: unexpected options %+v", attributes)
-	}
-}
-
-func TestParseJSONOptionsAcceptsExampleConfig(t *testing.T) {
-	content, err := os.ReadFile("../../config/config.example.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var exampleConfig struct {
-		Sources map[string]map[string]any `yaml:"sources"`
-	}
-	if err := yaml.Unmarshal(content, &exampleConfig); err != nil {
-		t.Fatal(err)
-	}
-	for sourceName, sourceConfig := range exampleConfig.Sources {
-		if _, err := ParseJSONOptions(sourceConfig); err != nil {
-			t.Errorf("source %s: %v", sourceName, err)
-		}
-	}
-}
 
 func TestLoadIdentifiesStepsByJourneyAndStepNumber(t *testing.T) {
 	database := openTestDatabase(t)
@@ -200,8 +93,8 @@ func TestLoadGivesThirdLevelTheKeysOfAllLevelsAbove(t *testing.T) {
 			{"code": "pijnscore", "options": [{"value": "0-3"}]},
 			{"code": "mobiliteit", "options": [{"value": "zelfstandig"}]}]}
 	]`
-	tableConfig := JSONFileConfig{PrimaryKeyField: "id", Children: map[string]*JSONFileConfig{
-		"attributes": {PrimaryKeyField: "code", Children: map[string]*JSONFileConfig{"options": {}}},
+	tableConfig := TableConfig{PrimaryKeyField: "id", ListTables: map[string]*TableConfig{
+		"attributes": {PrimaryKeyField: "code", ListTables: map[string]*TableConfig{"options": {}}},
 	}}
 	if err := newTestLoader().Load(database, "pja_journeys", parseTestRecords(t, export), tableConfig, false); err != nil {
 		t.Fatal(err)
@@ -410,8 +303,8 @@ func TestLoadWarnsWhenListTableHoldsNoObjects(t *testing.T) {
 
 // alertsWithCareActions is the json_options of Luscii alerts whose care actions become a list
 // table: alerts (key id) / alerts.careActions (key uuid). Data in the tests is synthetic.
-func alertsWithCareActions() JSONFileConfig {
-	return JSONFileConfig{PrimaryKeyField: "id", Children: map[string]*JSONFileConfig{
+func alertsWithCareActions() TableConfig {
+	return TableConfig{PrimaryKeyField: "id", ListTables: map[string]*TableConfig{
 		"careActions": {PrimaryKeyField: "uuid"},
 	}}
 }
@@ -441,15 +334,15 @@ const journeysExport = `[
 ]`
 
 // journeysWithSteps is the json_options of a journeys file whose steps become a list table.
-func journeysWithSteps() JSONFileConfig {
-	return JSONFileConfig{PrimaryKeyField: "id", Children: map[string]*JSONFileConfig{"steps": {}}}
+func journeysWithSteps() TableConfig {
+	return TableConfig{PrimaryKeyField: "id", ListTables: map[string]*TableConfig{"steps": {}}}
 }
 
 // journeysWithStepsAndCompletions splits journeys into three tables, as the config
 // journeys / journeys.steps (key step_nr) / journeys.steps.completions does.
-func journeysWithStepsAndCompletions() JSONFileConfig {
-	return JSONFileConfig{PrimaryKeyField: "id", Children: map[string]*JSONFileConfig{
-		"steps": {PrimaryKeyField: "step_nr", Children: map[string]*JSONFileConfig{"completions": {}}},
+func journeysWithStepsAndCompletions() TableConfig {
+	return TableConfig{PrimaryKeyField: "id", ListTables: map[string]*TableConfig{
+		"steps": {PrimaryKeyField: "step_nr", ListTables: map[string]*TableConfig{"completions": {}}},
 	}}
 }
 

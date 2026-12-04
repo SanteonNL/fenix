@@ -24,38 +24,6 @@
       "description": "DataLakeConfig is de koppeling met een datagateway (bv. dls-t.hips.santeon.nl). Nog niet in gebruik.",
       "markdownDescription": "DataLakeConfig is de koppeling met een datagateway (bv. dls-t.hips.santeon.nl). Nog niet in gebruik."
     },
-    "EndpointConfig": {
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "Verplicht. URL-pad van het endpoint, achter `base_url`. Voorbeeld: `/v1/patients`.",
-          "markdownDescription": "Verplicht. URL-pad van het endpoint, achter `base_url`. Voorbeeld: `/v1/patients`."
-        },
-        "table": {
-          "type": "string",
-          "description": "Verplicht. Stagingtabel waarin de records komen. Voorbeeld: `luscii_patients`.",
-          "markdownDescription": "Verplicht. Stagingtabel waarin de records komen. Voorbeeld: `luscii_patients`."
-        },
-        "since_param": {
-          "type": "string",
-          "description": "Optioneel. Queryparameter voor \"gewijzigd sinds\". Als deze is ingevuld, haalt een volgende run\nalleen records op die sinds de vorige run zijn gewijzigd (incrementeel laden). Werkt alleen als\n`json_options.\u003ctable\u003e.primary_key_field` is ingevuld, zodat gewijzigde rijen vervangen kunnen worden.\nVoorbeeld: `startDate`.",
-          "markdownDescription": "Optioneel. Queryparameter voor \"gewijzigd sinds\". Als deze is ingevuld, haalt een volgende run\nalleen records op die sinds de vorige run zijn gewijzigd (incrementeel laden). Werkt alleen als\n`json_options.\u003ctable\u003e.primary_key_field` is ingevuld, zodat gewijzigde rijen vervangen kunnen worden.\nVoorbeeld: `startDate`."
-        },
-        "end_param": {
-          "type": "string",
-          "description": "Optioneel. Queryparameter voor het einde van de periode; wordt samen met `since_param` meegestuurd.\nVoorbeeld: `endDate`.",
-          "markdownDescription": "Optioneel. Queryparameter voor het einde van de periode; wordt samen met `since_param` meegestuurd.\nVoorbeeld: `endDate`."
-        }
-      },
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "path",
-        "table"
-      ],
-      "description": "EndpointConfig is één Luscii-API-endpoint dat in een eigen stagingtabel wordt geladen.",
-      "markdownDescription": "EndpointConfig is één Luscii-API-endpoint dat in een eigen stagingtabel wordt geladen."
-    },
     "FHIRConfig": {
       "properties": {
         "sqlFile": {
@@ -83,23 +51,6 @@
       "type": "object",
       "description": "FHIRConfig is hoe de stagingdata naar FHIR-resources wordt omgezet.",
       "markdownDescription": "FHIRConfig is hoe de stagingdata naar FHIR-resources wordt omgezet."
-    },
-    "JSONTableOptions": {
-      "properties": {
-        "primary_key_field": {
-          "type": "string",
-          "description": "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.",
-          "examples": [
-            "id",
-            "step_nr"
-          ],
-          "markdownDescription": "Verplicht als er een lijst in deze tabel ook een eigen tabel wordt, anders optioneel. Veld dat een record aanwijst. Het wordt de primaire sleutel van de tabel, en de tabellen eronder krijgen deze waarde als kolom om naar dit record te verwijzen.\n\n- Bij een bestand (`journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een lijst (`journeys.steps`): de waarde hoeft alleen uniek te zijn binnen één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde record erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen."
-        }
-      },
-      "additionalProperties": false,
-      "type": "object",
-      "description": "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; lijsten erin blijven dan JSON-tekst.",
-      "markdownDescription": "Instellingen van één tabel. Leeg laten betekent: een tabel zonder primaire sleutel; lijsten erin blijven dan JSON-tekst."
     },
     "LocalOutputConfig": {
       "properties": {
@@ -167,36 +118,7 @@
           "if": {
             "properties": {
               "type": {
-                "const": "local"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "properties": {
-              "base_url": false,
-              "api_key": false,
-              "connection_string": false,
-              "staging_dir": false,
-              "host": false,
-              "port": false,
-              "username": false,
-              "key_file": false,
-              "remote_dir": false,
-              "endpoints": false
-            },
-            "required": [
-              "dir"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "luscii"
+                "const": "api"
               }
             },
             "required": [
@@ -206,7 +128,6 @@
           "then": {
             "properties": {
               "dir": false,
-              "delimiter": false,
               "connection_string": false,
               "staging_dir": false,
               "host": false,
@@ -216,9 +137,9 @@
               "remote_dir": false
             },
             "required": [
-              "base_url",
+              "application",
               "api_key",
-              "endpoints"
+              "tables"
             ]
           }
         },
@@ -226,7 +147,7 @@
           "if": {
             "properties": {
               "type": {
-                "const": "sftp"
+                "const": "local_files"
               }
             },
             "required": [
@@ -235,17 +156,48 @@
           },
           "then": {
             "properties": {
+              "application": false,
+              "base_url": false,
+              "api_key": false,
+              "connection_string": false,
+              "staging_dir": false,
+              "host": false,
+              "port": false,
+              "username": false,
+              "key_file": false,
+              "remote_dir": false
+            },
+            "required": [
+              "dir",
+              "tables"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "sftp_files"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "application": false,
               "base_url": false,
               "api_key": false,
               "dir": false,
               "connection_string": false,
-              "staging_dir": false,
-              "endpoints": false
+              "staging_dir": false
             },
             "required": [
               "host",
               "username",
-              "key_file"
+              "key_file",
+              "tables"
             ]
           }
         },
@@ -262,17 +214,16 @@
           },
           "then": {
             "properties": {
+              "application": false,
               "base_url": false,
               "api_key": false,
               "dir": false,
-              "delimiter": false,
               "host": false,
               "port": false,
               "username": false,
               "key_file": false,
               "remote_dir": false,
-              "endpoints": false,
-              "json_options": false
+              "tables": false
             },
             "required": [
               "connection_string"
@@ -284,33 +235,36 @@
         "type": {
           "type": "string",
           "enum": [
-            "local",
-            "sftp",
-            "sqldb",
+            "local_files",
+            "sftp_files",
+            "api",
+            "sqldb"
+          ],
+          "description": "Verplicht. Waar de data vandaan komt; elk type gebruikt zijn eigen velden.\n\n- `local_files`: CSV- en JSON-bestanden in een map op deze computer. Verplicht: `dir`, `tables`.\n- `sftp_files`: CSV- en JSON-bestanden op een SFTP-server; Fenix downloadt ze en leest ze daarna\n  zoals `local_files`. Verplicht: `host`, `username`, `key_file`, `tables`.\n- `api`: een applicatie met een API, zoals Luscii. Fenix weet zelf hoe die API werkt;\n  jij kiest de applicatie en de tabellen. Verplicht: `application`, `api_key`, `tables`.\n- `sqldb`: SQL-queries op een externe database. Verplicht: `connection_string`.\n\nEen type werkt alleen als het programma dat Fenix draait dat type bevat; anders wordt de bron\novergeslagen met \"unknown source type\" in de log.",
+          "markdownDescription": "Verplicht. Waar de data vandaan komt; elk type gebruikt zijn eigen velden.\n\n- `local_files`: CSV- en JSON-bestanden in een map op deze computer. Verplicht: `dir`, `tables`.\n- `sftp_files`: CSV- en JSON-bestanden op een SFTP-server; Fenix downloadt ze en leest ze daarna\n  zoals `local_files`. Verplicht: `host`, `username`, `key_file`, `tables`.\n- `api`: een applicatie met een API, zoals Luscii. Fenix weet zelf hoe die API werkt;\n  jij kiest de applicatie en de tabellen. Verplicht: `application`, `api_key`, `tables`.\n- `sqldb`: SQL-queries op een externe database. Verplicht: `connection_string`.\n\nEen type werkt alleen als het programma dat Fenix draait dat type bevat; anders wordt de bron\novergeslagen met \"unknown source type\" in de log."
+        },
+        "application": {
+          "type": "string",
+          "enum": [
             "luscii"
           ],
-          "description": "Verplicht. Soort bron; elk type gebruikt zijn eigen velden.\n\n- `local`: leest CSV- en JSON-bestanden uit een map. Verplicht: `dir`.\n- `sftp`: downloadt CSV- en JSON-bestanden van een SFTP-server en leest ze daarna als `local`. Verplicht: `host`, `username`, `key_file`.\n- `sqldb`: voert SQL-queries uit op een externe database. Verplicht: `connection_string`.\n- `luscii`: haalt records op via de Luscii-REST-API. Verplicht: `base_url`, `api_key`, `endpoints`.\n\nEen type werkt alleen als het programma dat Fenix draait dat type bevat; anders wordt de bron\novergeslagen met \"unknown source type\" in de log.",
-          "markdownDescription": "Verplicht. Soort bron; elk type gebruikt zijn eigen velden.\n\n- `local`: leest CSV- en JSON-bestanden uit een map. Verplicht: `dir`.\n- `sftp`: downloadt CSV- en JSON-bestanden van een SFTP-server en leest ze daarna als `local`. Verplicht: `host`, `username`, `key_file`.\n- `sqldb`: voert SQL-queries uit op een externe database. Verplicht: `connection_string`.\n- `luscii`: haalt records op via de Luscii-REST-API. Verplicht: `base_url`, `api_key`, `endpoints`.\n\nEen type werkt alleen als het programma dat Fenix draait dat type bevat; anders wordt de bron\novergeslagen met \"unknown source type\" in de log."
+          "description": "Verplicht bij `api`. Welke applicatie het is. Fenix weet per applicatie hoe de API werkt\n(adres, inloggen, pagina's), dus dat hoef je niet in te vullen.",
+          "markdownDescription": "Verplicht bij `api`. Welke applicatie het is. Fenix weet per applicatie hoe de API werkt\n(adres, inloggen, pagina's), dus dat hoef je niet in te vullen."
         },
         "base_url": {
           "type": "string",
-          "description": "Verplicht bij `luscii`. Basis-URL van de API. Voorbeeld: `https://vitalsapi.luscii.com`.",
-          "markdownDescription": "Verplicht bij `luscii`. Basis-URL van de API. Voorbeeld: `https://vitalsapi.luscii.com`."
+          "description": "Optioneel, bij `api`. Adres van de API, alleen als het afwijkt van wat Fenix voor de applicatie\nkent (bij Luscii: `https://vitalsapi.luscii.com`).",
+          "markdownDescription": "Optioneel, bij `api`. Adres van de API, alleen als het afwijkt van wat Fenix voor de applicatie\nkent (bij Luscii: `https://vitalsapi.luscii.com`)."
         },
         "api_key": {
           "type": "string",
-          "description": "Verplicht bij `luscii`. API-sleutel, meegestuurd als Bearer-token. Zet hier een omgevingsvariabele,\nniet de sleutel zelf. Voorbeeld: `${LUSCII_API_KEY}`.",
-          "markdownDescription": "Verplicht bij `luscii`. API-sleutel, meegestuurd als Bearer-token. Zet hier een omgevingsvariabele,\nniet de sleutel zelf. Voorbeeld: `${LUSCII_API_KEY}`."
+          "description": "Verplicht bij `api`. API-sleutel. Zet hier een omgevingsvariabele, niet de sleutel zelf.\nVoorbeeld: `${LUSCII_API_KEY}`.",
+          "markdownDescription": "Verplicht bij `api`. API-sleutel. Zet hier een omgevingsvariabele, niet de sleutel zelf.\nVoorbeeld: `${LUSCII_API_KEY}`."
         },
         "dir": {
           "type": "string",
-          "description": "Verplicht bij `local`. Map met de `.csv`- en `.json`-bestanden die geladen worden. Elk bestand\nwordt een tabel `\u003cbron\u003e_\u003cbestandsnaam\u003e`. Voorbeeld: `test/data/sim`.",
-          "markdownDescription": "Verplicht bij `local`. Map met de `.csv`- en `.json`-bestanden die geladen worden. Elk bestand\nwordt een tabel `\u003cbron\u003e_\u003cbestandsnaam\u003e`. Voorbeeld: `test/data/sim`."
-        },
-        "delimiter": {
-          "type": "string",
-          "description": "Optioneel, bij `local` en `sftp`. Scheidingsteken tussen kolommen in CSV-bestanden (één teken).\nStandaard: `,`. Voorbeeld: `\";\"`.",
-          "markdownDescription": "Optioneel, bij `local` en `sftp`. Scheidingsteken tussen kolommen in CSV-bestanden (één teken).\nStandaard: `,`. Voorbeeld: `\";\"`."
+          "description": "Verplicht bij `local_files`. Map op deze computer met de bestanden uit `tables`.\nVoorbeeld: `test/data/sim`.",
+          "markdownDescription": "Verplicht bij `local_files`. Map op deze computer met de bestanden uit `tables`.\nVoorbeeld: `test/data/sim`."
         },
         "connection_string": {
           "type": "string",
@@ -324,42 +278,34 @@
         },
         "host": {
           "type": "string",
-          "description": "Verplicht bij `sftp`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`.",
-          "markdownDescription": "Verplicht bij `sftp`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`."
+          "description": "Verplicht bij `sftp_files`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`.",
+          "markdownDescription": "Verplicht bij `sftp_files`. Hostnaam of IP-adres van de SFTP-server. Voorbeeld: `${ZBJ_SFTP_HOST}`."
         },
         "port": {
           "type": "integer",
-          "description": "Optioneel, bij `sftp`. Poort van de SFTP-server. Standaard: `22`.",
-          "markdownDescription": "Optioneel, bij `sftp`. Poort van de SFTP-server. Standaard: `22`."
+          "description": "Optioneel, bij `sftp_files`. Poort van de SFTP-server. Standaard: `22`.",
+          "markdownDescription": "Optioneel, bij `sftp_files`. Poort van de SFTP-server. Standaard: `22`."
         },
         "username": {
           "type": "string",
-          "description": "Verplicht bij `sftp`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`.",
-          "markdownDescription": "Verplicht bij `sftp`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`."
+          "description": "Verplicht bij `sftp_files`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`.",
+          "markdownDescription": "Verplicht bij `sftp_files`. Gebruikersnaam om mee in te loggen. Voorbeeld: `${ZBJ_SFTP_USER}`."
         },
         "key_file": {
           "type": "string",
-          "description": "Verplicht bij `sftp`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.\nVoorbeeld: `C:\\\\Users\\\\\u003cgebruiker\u003e\\\\.ssh\\\\id_rsa`.",
-          "markdownDescription": "Verplicht bij `sftp`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.\nVoorbeeld: `C:\\\\Users\\\\\u003cgebruiker\u003e\\\\.ssh\\\\id_rsa`."
+          "description": "Verplicht bij `sftp_files`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.\nVoorbeeld: `C:\\\\Users\\\\\u003cgebruiker\u003e\\\\.ssh\\\\id_rsa`.",
+          "markdownDescription": "Verplicht bij `sftp_files`. Pad naar het bestand met de private SSH-sleutel om mee in te loggen.\nVoorbeeld: `C:\\\\Users\\\\\u003cgebruiker\u003e\\\\.ssh\\\\id_rsa`."
         },
         "remote_dir": {
           "type": "string",
-          "description": "Optioneel, bij `sftp`. Map op de server waaruit bestanden worden gedownload. Standaard: `/`. Voorbeeld: `/pja`.",
-          "markdownDescription": "Optioneel, bij `sftp`. Map op de server waaruit bestanden worden gedownload. Standaard: `/`. Voorbeeld: `/pja`."
+          "description": "Optioneel, bij `sftp_files`. Map op de server met de bestanden uit `tables`. Standaard: `/`. Voorbeeld: `/pja`.",
+          "markdownDescription": "Optioneel, bij `sftp_files`. Map op de server met de bestanden uit `tables`. Standaard: `/`. Voorbeeld: `/pja`."
         },
-        "endpoints": {
-          "items": {
-            "$ref": "#/$defs/EndpointConfig"
-          },
-          "type": "array",
-          "description": "Verplicht bij `luscii`. De API-endpoints die worden opgehaald; elk vult een eigen stagingtabel.",
-          "markdownDescription": "Verplicht bij `luscii`. De API-endpoints die worden opgehaald; elk vult een eigen stagingtabel."
-        },
-        "json_options": {
+        "tables": {
           "additionalProperties": {
             "anyOf": [
               {
-                "$ref": "#/$defs/JSONTableOptions"
+                "$ref": "#/$defs/TableConfig"
               },
               {
                 "type": "null"
@@ -370,8 +316,8 @@
             "pattern": "^[^.]+(\\.[^.]+)*$"
           },
           "type": "object",
-          "description": "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: één regel per tabel.\n\n- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is het de `table` van het endpoint.\n- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\nVoorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n  journeys:                    # tabel pja_journeys\n    primary_key_field: id\n  journeys.steps:              # tabel pja_journeys_steps\n    primary_key_field: step_nr\n  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\nElke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft `pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\nEen lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam met een punt erin kan hier niet worden gebruikt.",
-          "markdownDescription": "Optioneel, bij `local`, `sftp` en `luscii`. Welke tabellen er van een JSON-bestand worden gemaakt: één regel per tabel.\n\n- Het bestand zelf: de bestandsnaam zonder extensie, in kleine letters (`journeys.json` → `journeys`). Bij `luscii` is het de `table` van het endpoint.\n- Een lijst in elk record als eigen tabel: het pad met punten (`journeys.steps`: de lijst `steps` in elk record van `journeys`). Een lijst in die lijst: `journeys.steps.completions`.\n\nVoorbeeld, voor een bron `pja`:\n```yaml\njson_options:\n  journeys:                    # tabel pja_journeys\n    primary_key_field: id\n  journeys.steps:              # tabel pja_journeys_steps\n    primary_key_field: step_nr\n  journeys.steps.completions:  # tabel pja_journeys_steps_completions\n```\n\nElke tabel van een lijst krijgt de sleutels van alle tabellen erboven als kolom: een afronding heeft `pja_journeys_id` en `pja_journeys_steps_step_nr`, zodat je weet bij welke stap van welk zorgpad hij hoort.\n\nEen lijst die hier niet staat, blijft als JSON-tekst in één kolom staan. Een bestands- of veldnaam met een punt erin kan hier niet worden gebruikt."
+          "description": "Verplicht bij `local_files`, `sftp_files` en `api`. De tabellen die Fenix aanmaakt in de\nstagingdatabase: één regel per tabel. Alleen wat hier staat, wordt geladen.\n\n- Een naam zonder punt is een tabel uit een bestand (`file`) of een endpoint (`endpoint`).\n- Een naam met een punt is een tabel uit een lijst in elk record van de tabel vóór de punt:\n  `pja_journeys.steps` is de lijst `steps` in elk zorgpad. De data komt uit dezelfde bron als\n  die tabel, dus zo'n regel heeft geen `file` of `endpoint`. Een lijst in die lijst:\n  `pja_journeys.steps.completions`.\n\nVoorbeeld:\n\n```yaml\ntables:\n  pja_journeys:              # tabel pja_journeys\n    file: journeys.json\n    primary_key: id\n  pja_journeys.steps:        # tabel pja_journeys_steps\n    primary_key: step_nr\n  pja_treatments:            # tabel pja_treatments\n    file: treatments.csv\n    delimiter: \";\"\n```\n\nWat géén eigen tabel nodig heeft: een genest object (één item, zoals `\"sender\": {\"id\": 7}`) wordt\nvanzelf kolommen in dezelfde tabel (`sender_id`). Een lijst die hier niet staat, en tekst met JSON\nerin, blijven tekst in één kolom.\n\nDe naam is precies de tabelnaam in de database (een punt wordt `_`) en komt over alle bronnen\nmaar één keer voor; hoofdletters tellen daarbij niet mee.\n\nLet op: de queries die na het laden op de stagingdatabase draaien, gebruiken deze tabelnamen.\nVerander een naam alleen als je de queries ook aanpast; anders vindt de query de tabel niet meer.",
+          "markdownDescription": "Verplicht bij `local_files`, `sftp_files` en `api`. De tabellen die Fenix aanmaakt in de\nstagingdatabase: één regel per tabel. Alleen wat hier staat, wordt geladen.\n\n- Een naam zonder punt is een tabel uit een bestand (`file`) of een endpoint (`endpoint`).\n- Een naam met een punt is een tabel uit een lijst in elk record van de tabel vóór de punt:\n  `pja_journeys.steps` is de lijst `steps` in elk zorgpad. De data komt uit dezelfde bron als\n  die tabel, dus zo'n regel heeft geen `file` of `endpoint`. Een lijst in die lijst:\n  `pja_journeys.steps.completions`.\n\nVoorbeeld:\n\n```yaml\ntables:\n  pja_journeys:              # tabel pja_journeys\n    file: journeys.json\n    primary_key: id\n  pja_journeys.steps:        # tabel pja_journeys_steps\n    primary_key: step_nr\n  pja_treatments:            # tabel pja_treatments\n    file: treatments.csv\n    delimiter: \";\"\n```\n\nWat géén eigen tabel nodig heeft: een genest object (één item, zoals `\"sender\": {\"id\": 7}`) wordt\nvanzelf kolommen in dezelfde tabel (`sender_id`). Een lijst die hier niet staat, en tekst met JSON\nerin, blijven tekst in één kolom.\n\nDe naam is precies de tabelnaam in de database (een punt wordt `_`) en komt over alle bronnen\nmaar één keer voor; hoofdletters tellen daarbij niet mee.\n\nLet op: de queries die na het laden op de stagingdatabase draaien, gebruiken deze tabelnamen.\nVerander een naam alleen als je de queries ook aanpast; anders vindt de query de tabel niet meer."
         }
       },
       "additionalProperties": false,
@@ -399,8 +345,8 @@
             "postgres",
             "sqlserver"
           ],
-          "description": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\".",
-          "markdownDescription": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `json_options`). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\"."
+          "description": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `tables` bij een bron). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\".",
+          "markdownDescription": "Optioneel. Soort database. Standaard: `sqlite`.\n\nLet op bij `sqlserver`: de sleutelwaarden van één rij mogen samen niet langer zijn dan 450 tekens.\nBij een tabel uit een lijst tellen alle sleutelkolommen mee, zoals zorgpad-id + stapnummer\n(zie `tables` bij een bron). Een rij met langere sleutelwaarden wordt niet geladen; de log meldt \"insert failed\"."
         },
         "driver": {
           "type": "string",
@@ -452,6 +398,34 @@
       ],
       "description": "StagingFilesConfig schrijft de stagingdata naar platte CSV-bestanden en hiërarchische JSON-bestanden,\nnaast de stagingdatabase. Bij incrementeel laden worden nieuwe CSV-rijen toegevoegd en JSON-records\nsamengevoegd op hun id.",
       "markdownDescription": "StagingFilesConfig schrijft de stagingdata naar platte CSV-bestanden en hiërarchische JSON-bestanden,\nnaast de stagingdatabase. Bij incrementeel laden worden nieuwe CSV-rijen toegevoegd en JSON-records\nsamengevoegd op hun id."
+    },
+    "TableConfig": {
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Verplicht bij een tabel zonder punt in de naam, bij `local_files` en `sftp_files`. Het bestand dat\ndeze tabel vult, in `dir` (of `remote_dir`). Een `.csv`- of `.json`-bestand; de extensie bepaalt\nhoe Fenix het leest. Eén bestand vult één tabel. Voorbeeld: `journeys.json`.",
+          "markdownDescription": "Verplicht bij een tabel zonder punt in de naam, bij `local_files` en `sftp_files`. Het bestand dat\ndeze tabel vult, in `dir` (of `remote_dir`). Een `.csv`- of `.json`-bestand; de extensie bepaalt\nhoe Fenix het leest. Eén bestand vult één tabel. Voorbeeld: `journeys.json`."
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Verplicht bij een tabel zonder punt in de naam, bij `api`. Waar de data in de API staat. Eén\nendpoint vult één tabel: twee endpoints in één tabel kan niet, voeg ze samen in de stap na\nstaging. Voorbeeld: `/v1/alerts`.",
+          "markdownDescription": "Verplicht bij een tabel zonder punt in de naam, bij `api`. Waar de data in de API staat. Eén\nendpoint vult één tabel: twee endpoints in één tabel kan niet, voeg ze samen in de stap na\nstaging. Voorbeeld: `/v1/alerts`."
+        },
+        "delimiter": {
+          "type": "string",
+          "description": "Verplicht bij een `.csv`-bestand, niet toegestaan bij andere bestanden. Het teken tussen de\nkolommen. Bij ons is dat bijna altijd `\";\"`. Er is geen standaardwaarde: een verkeerd teken\nzou elke regel stil als één kolom laden. Voorbeeld: `\";\"`.",
+          "markdownDescription": "Verplicht bij een `.csv`-bestand, niet toegestaan bij andere bestanden. Het teken tussen de\nkolommen. Bij ons is dat bijna altijd `\";\"`. Er is geen standaardwaarde: een verkeerd teken\nzou elke regel stil als één kolom laden. Voorbeeld: `\";\"`."
+        },
+        "primary_key": {
+          "type": "string",
+          "description": "Verplicht als er een tabel uit een lijst in deze tabel komt (een regel met deze naam en een punt\nerachter), anders optioneel. Het veld dat een record aanwijst, zoals een id. Het wordt de primaire\nsleutel van de tabel, en de tabellen uit lijsten krijgen deze waarde als kolom om naar dit record\nte verwijzen.\n\n- Bij een tabel zonder punt (`pja_journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een tabel uit een lijst (`pja_journeys.steps`): de waarde hoeft alleen uniek te zijn binnen\n  één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad\n  maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_id` en\n`pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde\nrecord erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen.",
+          "markdownDescription": "Verplicht als er een tabel uit een lijst in deze tabel komt (een regel met deze naam en een punt\nerachter), anders optioneel. Het veld dat een record aanwijst, zoals een id. Het wordt de primaire\nsleutel van de tabel, en de tabellen uit lijsten krijgen deze waarde als kolom om naar dit record\nte verwijzen.\n\n- Bij een tabel zonder punt (`pja_journeys`): de waarde is uniek over alle records. Voorbeeld: `id`.\n- Bij een tabel uit een lijst (`pja_journeys.steps`): de waarde hoeft alleen uniek te zijn binnen\n  één record erboven. Voorbeeld: `step_nr`; stap 1 komt in elk zorgpad voor, maar in één zorgpad\n  maar één keer.\n\nKolomnaam in de tabellen eronder: `\u003ctabel\u003e_\u003cveld\u003e`, bijvoorbeeld `pja_journeys_id` en\n`pja_journeys_steps_step_nr`.\n\nHeeft een record geen waarde, of komt een waarde dubbel voor (bij een lijst: binnen hetzelfde\nrecord erboven), dan is het veld geen geldige sleutel en wordt de tabel niet geladen."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "TableConfig is één tabel in `tables`.",
+      "markdownDescription": "TableConfig is één tabel in `tables`."
     }
   },
   "properties": {
@@ -493,8 +467,8 @@
     },
     "sources": {
       "$ref": "#/$defs/SourcesConfig",
-      "description": "Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam.\nBij `local` en `sftp` wordt die naam het begin van elke stagingtabel.\n\nVoorbeeld: een bron `pja` die `journeys.json` leest, maakt de tabel `pja_journeys`.",
-      "markdownDescription": "Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam.\nBij `local` en `sftp` wordt die naam het begin van elke stagingtabel.\n\nVoorbeeld: een bron `pja` die `journeys.json` leest, maakt de tabel `pja_journeys`."
+      "description": "Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam,\nbijvoorbeeld `pja` of `luscii`. Per bron staat onder `tables` welke tabellen Fenix aanmaakt.",
+      "markdownDescription": "Optioneel. De bronnen die in staging worden geladen, elk onder een zelfgekozen naam,\nbijvoorbeeld `pja` of `luscii`. Per bron staat onder `tables` welke tabellen Fenix aanmaakt."
     }
   },
   "additionalProperties": false,
